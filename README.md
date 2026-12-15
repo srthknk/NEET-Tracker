@@ -33,30 +33,13 @@ Open `http://localhost:3000`. The initial chapter and lecture schedule is
 created automatically in the Atlas database the first time the signed-in
 tracker loads.
 
-## Discipline and reminders
+## Discipline
 
 The tracker allows up to two newly completed lectures per India-time calendar
 day and requires lectures in a chapter to be checked in order. Chapters stay
 locked until every lecture, notes revision, and PYQ task in the previous
 chapters is complete. A chapter can be unlocked through an explicit
 acknowledgement in the dashboard.
-
-Daily phone reminders are opt-in. To enable them:
-
-1. Generate a VAPID key pair with `npx web-push generate-vapid-keys`.
-2. Set `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, and `VAPID_SUBJECT` in your
-   local environment file and deployment environment. Keep the private key
-   secret. `VAPID_SUBJECT` should be a `mailto:` address or an HTTPS URL.
-3. Set `CRON_SECRET` to a long random secret in the deployment environment.
-4. Configure an external scheduler to call `/api/cron/daily-reminder` every 30
-   minutes with `Authorization: Bearer <CRON_SECRET>`. The endpoint only sends
-   between 5:00 AM and 9:00 PM IST, and stops once today’s scheduled lectures
-   are done. No Vercel Cron is configured because the Hobby plan does not
-   support this frequency.
-5. Install the PWA on the phone, sign in, and select **Enable reminders**.
-   Notifications require HTTPS, browser permission, and a working scheduled
-   request. The server checks Atlas before each reminder and sends nothing
-   when there are no scheduled lectures pending.
 
 ## PWA and deployment
 

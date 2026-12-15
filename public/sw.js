@@ -34,34 +34,3 @@ self.addEventListener("fetch", (event) => {
     }),
   );
 });
-
-self.addEventListener("push", (event) => {
-  const data = event.data ? event.data.json() : {};
-  const title = data.title || "NEET Physics Tracker";
-  const options = {
-    body: data.body || "Your study plan is ready when you are.",
-    icon: "/icons/icon-192.png",
-    badge: "/icons/icon-192.png",
-    data: { url: data.url || "/" },
-  };
-
-  event.waitUntil(self.registration.showNotification(title, options));
-});
-
-self.addEventListener("notificationclick", (event) => {
-  event.notification.close();
-  const path = event.notification.data?.url || "/";
-  const destination = new URL(path, self.location.origin).href;
-
-  event.waitUntil(
-    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(
-      (clients) => {
-        const existing = clients.find((client) => client.url === destination);
-        if (existing) {
-          return existing.focus();
-        }
-        return self.clients.openWindow(destination);
-      },
-    ),
-  );
-});

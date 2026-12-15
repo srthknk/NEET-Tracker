@@ -2,8 +2,6 @@ import type { Chapter, TrackerState } from "@/lib/types";
 
 export const STUDY_TIME_ZONE = "Asia/Kolkata";
 export const DAILY_LECTURE_LIMIT = 2;
-const REMINDER_START_MINUTE = 5 * 60;
-const REMINDER_END_MINUTE = 21 * 60;
 
 export class TrackerRuleError extends Error {
   constructor(
@@ -26,23 +24,6 @@ export function getDateKey(date: Date, timeZone = STUDY_TIME_ZONE) {
     parts.map((part) => [part.type, part.value]),
   );
   return `${values.year}-${values.month}-${values.day}`;
-}
-
-export function isReminderWindowOpen(date: Date) {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: STUDY_TIME_ZONE,
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(date);
-  const hour = Number(parts.find((part) => part.type === "hour")?.value);
-  const minute = Number(parts.find((part) => part.type === "minute")?.value);
-  const minutesAfterMidnight = hour * 60 + minute;
-
-  return (
-    minutesAfterMidnight >= REMINDER_START_MINUTE &&
-    minutesAfterMidnight < REMINDER_END_MINUTE
-  );
 }
 
 export function getPlanDay(startDate: string, today: string) {

@@ -40,6 +40,29 @@ export async function getTracker(): Promise<TrackerState> {
     }
   }
 
+  if (
+    "notificationsEnabled" in tracker ||
+    "pushSubscription" in tracker ||
+    "lastReminderAt" in tracker ||
+    "lastReminderOn" in tracker
+  ) {
+    await collection.updateOne(
+      { _id: TRACKER_ID },
+      {
+        $unset: {
+          notificationsEnabled: "",
+          pushSubscription: "",
+          lastReminderAt: "",
+          lastReminderOn: "",
+        },
+      },
+    );
+    tracker = await collection.findOne({ _id: TRACKER_ID });
+    if (!tracker) {
+      throw new Error("Tracker was not available after removing old reminder data.");
+    }
+  }
+
   return {
     ...tracker,
     chapters: tracker.chapters.map((chapter) => ({
@@ -54,9 +77,6 @@ export async function getTracker(): Promise<TrackerState> {
       tracker.unlockedChapterIds.length === 1
         ? tracker.unlockedChapterIds
         : [],
-    notificationsEnabled: tracker.notificationsEnabled ?? false,
-    pushSubscription: tracker.pushSubscription ?? null,
-    lastReminderAt: tracker.lastReminderAt ?? undefined,
     revision: tracker.revision,
   };
 }
@@ -215,30 +235,6 @@ export async function updateTracker(
       break;
     }
 
-    case "configure-notifications":
-      if (action.enabled) {
-        await collection.updateOne(
-          { _id: TRACKER_ID },
-          {
-            $set: {
-              notificationsEnabled: true,
-              pushSubscription: action.subscription,
-              updatedAt,
-            },
-            $inc: { revision: 1 },
-          },
-        );
-      } else {
-        await collection.updateOne(
-          { _id: TRACKER_ID },
-          {
-            $set: { notificationsEnabled: false, updatedAt },
-            $inc: { revision: 1 },
-          },
-        );
-      }
-      break;
-
     case "edit-chapter": {
       const tracker = await getTracker();
       const chapter = tracker.chapters.find(
@@ -313,33 +309,4 @@ export async function updateTracker(
   }
 
   return getTracker();
-}
-
-export async function markReminderSent(sentAt: string) {
-  const collection = (await getDatabase()).collection<TrackerState>(
-    COLLECTION_NAME,
-  );
-  await collection.updateOne(
-    { _id: TRACKER_ID },
-    {
-      $set: { lastReminderAt: sentAt, updatedAt: sentAt },
-      $inc: { revision: 1 },
-    },
-  );
-}
-
-export async function disablePushReminders() {
-  const collection = (await getDatabase()).collection<TrackerState>(
-    COLLECTION_NAME,
-  );
-  await collection.updateOne(
-    { _id: TRACKER_ID },
-    {
-      $set: {
-        notificationsEnabled: false,
-        updatedAt: new Date().toISOString(),
-      },
-      $inc: { revision: 1 },
-    },
-  );
 }

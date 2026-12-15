@@ -10,7 +10,6 @@ import {
 } from "recharts";
 import {
   BookOpenCheck,
-  Bell,
   CalendarDays,
   Check,
   ChevronDown,
@@ -121,14 +120,6 @@ function chapterPercent(chapter: Chapter) {
   return Math.round((completed / chapter.lectures.length) * 100);
 }
 
-function decodeVapidKey(value: string) {
-  const padded = value + "=".repeat((4 - (value.length % 4)) % 4);
-  const base64 = padded.replace(/-/g, "+").replace(/_/g, "/");
-  return Uint8Array.from(window.atob(base64), (character) =>
-    character.charCodeAt(0),
-  );
-}
-
 export function TrackerDashboard({ displayName }: { displayName: string }) {
   const router = useRouter();
   const [tracker, setTracker] = useState<TrackerState | null>(null);
@@ -148,7 +139,6 @@ export function TrackerDashboard({ displayName }: { displayName: string }) {
     null,
   );
   const [overrideAcknowledged, setOverrideAcknowledged] = useState(false);
-  const [notificationBusy, setNotificationBusy] = useState(false);
 
   const loadTracker = useCallback(async () => {
     setError("");
@@ -290,96 +280,6 @@ export function TrackerDashboard({ displayName }: { displayName: string }) {
   const todayDate = tracker
     ? formatDate(dateFromIso(todayKey))
     : formatDate(today);
-
-  async function enableNotifications() {
-    setNotificationBusy(true);
-    setError("");
-    try {
-      if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
-        throw new Error("This browser does not support push notifications.");
-      }
-      if (!window.isSecureContext) {
-        throw new Error("Push reminders require HTTPS (or localhost).");
-      }
-
-      const permission = await Notification.requestPermission();
-      if (permission !== "granted") {
-        throw new Error("Allow notifications in your browser settings to enable reminders.");
-      }
-
-      const keyResponse = await fetch("/api/push/public-key", {
-        cache: "no-store",
-      });
-      const keyBody: unknown = await keyResponse.json();
-      if (!keyResponse.ok) {
-        throw new Error(parseErrorMessage(keyResponse, keyBody));
-      }
-      if (
-        typeof keyBody !== "object" ||
-        keyBody === null ||
-        !("publicKey" in keyBody) ||
-        typeof keyBody.publicKey !== "string"
-      ) {
-        throw new Error("The push server returned an invalid public key.");
-      }
-
-      const registration = await navigator.serviceWorker.ready;
-      const subscription =
-        (await registration.pushManager.getSubscription()) ??
-        (await registration.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: decodeVapidKey(keyBody.publicKey),
-        }));
-      const data = subscription.toJSON();
-      if (!data.endpoint || !data.keys?.auth || !data.keys.p256dh) {
-        throw new Error("The browser returned an incomplete push subscription.");
-      }
-
-      await saveAction({
-        type: "configure-notifications",
-        enabled: true,
-        subscription: {
-          endpoint: data.endpoint,
-          expirationTime: data.expirationTime,
-          keys: {
-            auth: data.keys.auth,
-            p256dh: data.keys.p256dh,
-          },
-        },
-      });
-    } catch (caught) {
-      setError(
-        caught instanceof Error
-          ? caught.message
-          : "Could not enable reminders. Please try again.",
-      );
-    } finally {
-      setNotificationBusy(false);
-    }
-  }
-
-  async function disableNotifications() {
-    setNotificationBusy(true);
-    try {
-      const saved = await saveAction({
-        type: "configure-notifications",
-        enabled: false,
-      });
-      if (saved && "serviceWorker" in navigator) {
-        const registration = await navigator.serviceWorker.ready;
-        const subscription = await registration.pushManager.getSubscription();
-        await subscription?.unsubscribe();
-      }
-    } catch (caught) {
-      setError(
-        caught instanceof Error
-          ? caught.message
-          : "Could not disable reminders. Please try again.",
-      );
-    } finally {
-      setNotificationBusy(false);
-    }
-  }
 
   async function confirmChapterOverride() {
     if (!overrideChapterId || !overrideAcknowledged) {
@@ -736,37 +636,6 @@ export function TrackerDashboard({ displayName }: { displayName: string }) {
               </p>
             )}
           </div>
-        </section>
-
-        <section aria-label="Daily reminders" className="reminder-card">
-          <div className="reminder-copy">
-            <span className="reminder-icon"><Bell size={18} /></span>
-            <div>
-              <h2 className="reminder-title">Daily study reminder</h2>
-              <p className="reminder-description">
-                {tracker.notificationsEnabled
-                  ? "You’ll get a reminder every 30 minutes from 5:00 AM to 9:00 PM IST while today’s scheduled lectures are pending."
-                  : "Opt in to phone reminders every 30 minutes from 5:00 AM to 9:00 PM IST while today’s scheduled lectures are pending."}
-              </p>
-            </div>
-          </div>
-          <button
-            className={tracker.notificationsEnabled ? "outline-button" : "primary-button"}
-            disabled={notificationBusy || isSaving}
-            onClick={() =>
-              void (tracker.notificationsEnabled
-                ? disableNotifications()
-                : enableNotifications())
-            }
-            type="button"
-          >
-            <Bell size={16} />
-            {notificationBusy
-              ? "Updating…"
-              : tracker.notificationsEnabled
-                ? "Turn off"
-                : "Enable reminders"}
-          </button>
         </section>
 
         <section>

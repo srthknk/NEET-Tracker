@@ -4,15 +4,6 @@ import { getSession } from "@/lib/session";
 import { getTracker, updateTracker } from "@/lib/tracker-store";
 import { TrackerRuleError } from "@/lib/discipline";
 
-const pushSubscriptionSchema = z.object({
-  endpoint: z.url(),
-  expirationTime: z.number().nullable().optional(),
-  keys: z.object({
-    auth: z.string().min(1),
-    p256dh: z.string().min(1),
-  }),
-});
-
 const actionSchema = z.union([
   z.object({
     type: z.literal("toggle-lecture"),
@@ -48,15 +39,6 @@ const actionSchema = z.union([
   z.object({
     type: z.literal("update-start-date"),
     startDate: z.iso.date(),
-  }),
-  z.object({
-    type: z.literal("configure-notifications"),
-    enabled: z.literal(true),
-    subscription: pushSubscriptionSchema,
-  }),
-  z.object({
-    type: z.literal("configure-notifications"),
-    enabled: z.literal(false),
   }),
 ]);
 

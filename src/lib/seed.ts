@@ -115,8 +115,6 @@ export function createSeedTracker(): TrackerState {
     chapters,
     bufferDays,
     unlockedChapterIds: [],
-    notificationsEnabled: false,
-    pushSubscription: null,
     revision: 0,
     updatedAt: new Date().toISOString(),
   };
