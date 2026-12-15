@@ -1,4 +1,5 @@
 import type { Collection, UpdateOptions } from "mongodb";
+import { randomUUID } from "node:crypto";
 import { getDatabase } from "@/lib/mongodb";
 import {
   assertChapterIsUnlocked,
@@ -65,6 +66,8 @@ export async function getTracker(): Promise<TrackerState> {
 
   return {
     ...tracker,
+    scheduleTasks: tracker.scheduleTasks ?? [],
+    testRecords: tracker.testRecords ?? [],
     chapters: tracker.chapters.map((chapter) => ({
       ...chapter,
       lectures: chapter.lectures.map((lecture) => ({
@@ -306,6 +309,78 @@ export async function updateTracker(
         },
       );
       break;
+
+    case "add-schedule-task": {
+      const tracker = await getTracker();
+      await updateIfCurrent(collection, tracker.revision, {
+        $push: {
+          scheduleTasks: {
+            id: randomUUID(),
+            subject: action.subject,
+            lecture: action.lecture,
+            date: action.date,
+            time: action.time,
+            completed: false,
+            createdAt: updatedAt,
+          },
+        },
+        $set: { updatedAt },
+      });
+      break;
+    }
+
+    case "set-schedule-task-completed": {
+      const tracker = await getTracker();
+      const task = tracker.scheduleTasks.find(
+        (item) => item.id === action.taskId,
+      );
+      if (!task) {
+        throw new TrackerRuleError("That schedule task could not be found.", 404);
+      }
+
+      const update = action.completed
+        ? {
+            $set: {
+              "scheduleTasks.$[task].completed": true,
+              "scheduleTasks.$[task].completedAt": updatedAt,
+              updatedAt,
+            },
+          }
+        : {
+            $set: {
+              "scheduleTasks.$[task].completed": false,
+              updatedAt,
+            },
+            $unset: {
+              "scheduleTasks.$[task].completedAt": "",
+            },
+          };
+
+      await updateIfCurrent(collection, tracker.revision, update, {
+        arrayFilters: [{ "task.id": action.taskId }],
+      });
+      break;
+    }
+
+    case "add-test-record": {
+      const tracker = await getTracker();
+      await updateIfCurrent(collection, tracker.revision, {
+        $push: {
+          testRecords: {
+            id: randomUUID(),
+            coachingTest: action.coachingTest,
+            testType: action.testType,
+            syllabus: action.syllabus,
+            attemptedOn: action.attemptedOn,
+            timeTakenMinutes: action.timeTakenMinutes,
+            marks: action.marks,
+            createdAt: updatedAt,
+          },
+        },
+        $set: { updatedAt },
+      });
+      break;
+    }
   }
 
   return getTracker();

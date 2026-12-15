@@ -33,6 +33,21 @@ Open `http://localhost:3000`. The initial chapter and lecture schedule is
 created automatically in the Atlas database the first time the signed-in
 tracker loads.
 
+## Daily schedule
+
+Add a subject, lecture or topic, date, and time in the Daily schedule section.
+Unfinished tasks appear under Today or Remaining; checking a task off moves it
+to Archive, where it stays saved with its completion time. Archived tasks can
+be reopened if you need to put them back into your active schedule.
+
+## Test records
+
+Use the Tests tab to save paper-based coaching test attempts, including the
+date, full-syllabus or part-test type, time taken (up to three hours), and
+marks out of 720. Part tests can include comma-separated chapter lists for
+Physics, Chemistry, and Biology. The dashboard keeps a saved history and
+calculates best and average scores.
+
 ## Discipline
 
 The tracker allows up to two newly completed lectures per India-time calendar

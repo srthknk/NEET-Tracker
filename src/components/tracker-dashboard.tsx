@@ -12,6 +12,7 @@ import {
   BookOpenCheck,
   CalendarDays,
   Check,
+  ClipboardCheck,
   ChevronDown,
   ChevronRight,
   Edit3,
@@ -30,6 +31,8 @@ import {
   type FormEvent,
 } from "react";
 import { useRouter } from "next/navigation";
+import { DailySchedule } from "@/components/daily-schedule";
+import { TestTracker } from "@/components/test-tracker";
 import type {
   BufferDay,
   Chapter,
@@ -129,6 +132,7 @@ export function TrackerDashboard({ displayName }: { displayName: string }) {
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState("");
+  const [activeTab, setActiveTab] = useState<"study" | "tests">("study");
   const [openChapterId, setOpenChapterId] = useState("chapter-01");
   const [editingChapterId, setEditingChapterId] = useState<string | null>(null);
   const [chapterNameDraft, setChapterNameDraft] = useState("");
@@ -347,7 +351,31 @@ export function TrackerDashboard({ displayName }: { displayName: string }) {
   }
 
   if (isLoading) {
-    return <main className="loading-state">Loading your tracker…</main>;
+    return (
+      <main aria-busy="true" className="loading-state">
+        <div aria-live="polite" className="loading-card" role="status">
+          <div aria-hidden="true" className="loading-emblem">
+            <span className="loading-logo">
+              <Image
+                alt=""
+                height={48}
+                priority
+                src="/icons/icon-192.png"
+                width={48}
+              />
+            </span>
+          </div>
+          <p className="loading-kicker">NEET 2027 · STUDY TRACKER</p>
+          <h1 className="loading-title">Getting things ready</h1>
+          <p className="loading-copy">
+            Loading your tracker and today’s study plan…
+          </p>
+          <div aria-hidden="true" className="loading-progress">
+            <span />
+          </div>
+        </div>
+      </main>
+    );
   }
 
   if (!tracker) {
@@ -422,6 +450,47 @@ export function TrackerDashboard({ displayName }: { displayName: string }) {
           </button>
         </section>
 
+        <div aria-label="Tracker sections" className="dashboard-tabs" role="tablist">
+          <button
+            aria-controls="study-tab-panel"
+            aria-selected={activeTab === "study"}
+            className={`dashboard-tab${activeTab === "study" ? " is-active" : ""}`}
+            id="study-tab"
+            onClick={() => setActiveTab("study")}
+            role="tab"
+            type="button"
+          >
+            <BookOpenCheck aria-hidden="true" size={17} />
+            Study plan
+          </button>
+          <button
+            aria-controls="tests-tab-panel"
+            aria-selected={activeTab === "tests"}
+            className={`dashboard-tab${activeTab === "tests" ? " is-active" : ""}`}
+            id="tests-tab"
+            onClick={() => setActiveTab("tests")}
+            role="tab"
+            type="button"
+          >
+            <ClipboardCheck aria-hidden="true" size={17} />
+            Tests
+          </button>
+        </div>
+
+        {error && <div className="alert" role="alert">{error}</div>}
+        {isSaving && (
+          <p className="success-message" aria-live="polite">
+            Saving your progress…
+          </p>
+        )}
+
+        <div
+          aria-labelledby="study-tab"
+          className="dashboard-tab-panel"
+          hidden={activeTab !== "study"}
+          id="study-tab-panel"
+          role="tabpanel"
+        >
         <aside className="quote-card">
           <Quote className="quote-icon" size={22} />
           <div>
@@ -430,13 +499,6 @@ export function TrackerDashboard({ displayName }: { displayName: string }) {
           </div>
           <Flame className="quote-icon" size={20} />
         </aside>
-
-        {error && <div className="alert" role="alert">{error}</div>}
-        {isSaving && (
-          <p className="success-message" aria-live="polite">
-            Saving your progress…
-          </p>
-        )}
 
         {showDateEditor && (
           <form className="date-form" onSubmit={submitStartDate}>
@@ -582,6 +644,13 @@ export function TrackerDashboard({ displayName }: { displayName: string }) {
             </article>
           </div>
         </section>
+
+        <DailySchedule
+          isSaving={isSaving}
+          onAction={saveAction}
+          tasks={tracker.scheduleTasks}
+          today={todayKey}
+        />
 
         <section className="today-card" aria-label="Today's schedule">
           <div className="today-summary">
@@ -1019,6 +1088,22 @@ export function TrackerDashboard({ displayName }: { displayName: string }) {
         <footer className="page-footer">
           NEET Tracker · Class 12 Physics · {isSaving ? "Saving…" : "All changes saved"}
         </footer>
+        </div>
+
+        <div
+          aria-labelledby="tests-tab"
+          className="dashboard-tab-panel"
+          hidden={activeTab !== "tests"}
+          id="tests-tab-panel"
+          role="tabpanel"
+        >
+          <TestTracker
+            isSaving={isSaving}
+            onSave={saveAction}
+            records={tracker.testRecords}
+            today={todayKey}
+          />
+        </div>
       </main>
     </div>
   );

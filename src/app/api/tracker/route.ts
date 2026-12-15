@@ -3,6 +3,36 @@ import { z } from "zod";
 import { getSession } from "@/lib/session";
 import { getTracker, updateTracker } from "@/lib/tracker-store";
 import { TrackerRuleError } from "@/lib/discipline";
+import { SCHEDULE_SUBJECTS } from "@/lib/types";
+
+const testSyllabusSchema = z.object({
+  physics: z.array(z.string().trim().min(1).max(100)).max(60),
+  chemistry: z.array(z.string().trim().min(1).max(100)).max(60),
+  biology: z.array(z.string().trim().min(1).max(100)).max(60),
+});
+
+const addTestRecordSchema = z
+  .object({
+    type: z.literal("add-test-record"),
+    coachingTest: z.string().trim().min(1).max(120),
+    testType: z.enum(["full-syllabus", "part-test"]),
+    syllabus: testSyllabusSchema,
+    attemptedOn: z.iso.date(),
+    timeTakenMinutes: z.number().int().min(1).max(180),
+    marks: z.number().int().min(0).max(720),
+  })
+  .superRefine((action, context) => {
+    if (
+      action.testType === "part-test" &&
+      !Object.values(action.syllabus).some((chapters) => chapters.length > 0)
+    ) {
+      context.addIssue({
+        code: "custom",
+        message: "Add at least one chapter for a part test.",
+        path: ["syllabus"],
+      });
+    }
+  });
 
 const actionSchema = z.union([
   z.object({
@@ -40,6 +70,19 @@ const actionSchema = z.union([
     type: z.literal("update-start-date"),
     startDate: z.iso.date(),
   }),
+  z.object({
+    type: z.literal("add-schedule-task"),
+    subject: z.enum(SCHEDULE_SUBJECTS),
+    lecture: z.string().trim().min(1).max(160),
+    date: z.iso.date(),
+    time: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/),
+  }),
+  z.object({
+    type: z.literal("set-schedule-task-completed"),
+    taskId: z.string().uuid(),
+    completed: z.boolean(),
+  }),
+  addTestRecordSchema,
 ]);
 
 async function isAuthorized() {

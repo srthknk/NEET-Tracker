@@ -25,11 +25,52 @@ export type BufferDay = {
   chapterName: string;
 };
 
+export const SCHEDULE_SUBJECTS = [
+  "Physics",
+  "Physical Chemistry",
+  "Inorganic Chemistry",
+  "Organic Chemistry",
+  "Botany",
+  "Zoology",
+] as const;
+
+export type ScheduleSubject = (typeof SCHEDULE_SUBJECTS)[number];
+
+export type ScheduleTask = {
+  id: string;
+  subject: ScheduleSubject;
+  lecture: string;
+  date: string;
+  time: string;
+  completed: boolean;
+  createdAt: string;
+  completedAt?: string;
+};
+
+export type TestSyllabus = {
+  physics: string[];
+  chemistry: string[];
+  biology: string[];
+};
+
+export type TestRecord = {
+  id: string;
+  coachingTest: string;
+  testType: "full-syllabus" | "part-test";
+  syllabus: TestSyllabus;
+  attemptedOn: string;
+  timeTakenMinutes: number;
+  marks: number;
+  createdAt: string;
+};
+
 export type TrackerState = {
   _id: string;
   startDate: string;
   chapters: Chapter[];
   bufferDays: BufferDay[];
+  scheduleTasks: ScheduleTask[];
+  testRecords: TestRecord[];
   unlockedChapterIds: string[];
   revision: number;
   updatedAt: string;
@@ -70,4 +111,25 @@ export type TrackerAction =
   | {
       type: "update-start-date";
       startDate: string;
+    }
+  | {
+      type: "add-schedule-task";
+      subject: ScheduleSubject;
+      lecture: string;
+      date: string;
+      time: string;
+    }
+  | {
+      type: "set-schedule-task-completed";
+      taskId: string;
+      completed: boolean;
+    }
+  | {
+      type: "add-test-record";
+      coachingTest: string;
+      testType: TestRecord["testType"];
+      syllabus: TestSyllabus;
+      attemptedOn: string;
+      timeTakenMinutes: number;
+      marks: number;
     };
