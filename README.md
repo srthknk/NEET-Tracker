@@ -48,11 +48,11 @@ Daily phone reminders are opt-in. To enable them:
    local environment file and deployment environment. Keep the private key
    secret. `VAPID_SUBJECT` should be a `mailto:` address or an HTTPS URL.
 3. Set `CRON_SECRET` to a long random secret in the deployment environment.
-4. Configure a scheduler to call `/api/cron/daily-reminder` every 30 minutes
-   with `Authorization: Bearer <CRON_SECRET>`. The endpoint only sends between
-   5:00 AM and 9:00 PM IST, and stops once today’s scheduled lectures are done.
-   The included Vercel cron schedule requires a plan that supports frequent
-   cron jobs (Vercel Pro); on Hobby, use an external scheduler instead.
+4. Configure an external scheduler to call `/api/cron/daily-reminder` every 30
+   minutes with `Authorization: Bearer <CRON_SECRET>`. The endpoint only sends
+   between 5:00 AM and 9:00 PM IST, and stops once today’s scheduled lectures
+   are done. No Vercel Cron is configured because the Hobby plan does not
+   support this frequency.
 5. Install the PWA on the phone, sign in, and select **Enable reminders**.
    Notifications require HTTPS, browser permission, and a working scheduled
    request. The server checks Atlas before each reminder and sends nothing
