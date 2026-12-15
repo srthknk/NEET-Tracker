@@ -951,11 +951,10 @@ export function CbtPractice({
     if (!result) {
       return [];
     }
-    return resultSubjectFilters
-      .filter((subject) => subject !== "All")
+    return subjectNames
       .map((subject) => {
         const subjectQuestions = result.questionResults.filter(
-          (question) => getResultSubject(question.subject) === subject,
+          (question) => question.subject === subject,
         );
         const correct = subjectQuestions.filter(
           (question) => getQuestionResultStatus(question) === "correct",
@@ -975,6 +974,10 @@ export function CbtPractice({
             incorrect * result.negativeMarksPerWrong,
           maxScore: subjectQuestions.length * result.marksPerCorrect,
           accuracy: attempted > 0 ? Math.round((correct / attempted) * 100) : 0,
+          timeTaken: subjectQuestions.reduce(
+            (total, question) => total + question.timeSpentSeconds,
+            0,
+          ),
         };
       })
       .filter((subject) => subject.total > 0);
@@ -1309,17 +1312,118 @@ export function CbtPractice({
   }
 
   if (view === "result" && result) {
-    const maxScore =
-      result.questionResults.length * result.marksPerCorrect;
+    const totalQuestions = result.questionResults.length;
+    const maxScore = totalQuestions * result.marksPerCorrect;
     const attemptedCount = result.correctCount + result.incorrectCount;
     const accuracy =
       attemptedCount > 0
         ? Math.round((result.correctCount / attemptedCount) * 100)
         : 0;
+    const completionPercent =
+      totalQuestions > 0
+        ? Math.round((attemptedCount / totalQuestions) * 100)
+        : 0;
+    const scorePercent =
+      maxScore > 0
+        ? Math.max(0, Math.min(100, Math.round((result.score / maxScore) * 100)))
+        : 0;
+    const attemptsForPaper = attempts
+      .filter((attempt) => attempt.paperId === result.paperId)
+      .sort((left, right) => left.createdAt.localeCompare(right.createdAt));
+    const comparisonAttempts = attemptsForPaper.some(
+      (attempt) => attempt.id === result.id,
+    )
+      ? attemptsForPaper
+      : [...attemptsForPaper, result].sort((left, right) =>
+          left.createdAt.localeCompare(right.createdAt),
+        );
+    const currentAttemptPosition = comparisonAttempts.findIndex(
+      (attempt) => attempt.id === result.id,
+    );
+    const attemptNumber =
+      currentAttemptPosition >= 0
+        ? currentAttemptPosition + 1
+        : comparisonAttempts.length;
+    const bestScore = Math.max(...comparisonAttempts.map((attempt) => attempt.score));
+    const averageScore =
+      comparisonAttempts.length > 0
+        ? Math.round(
+            (comparisonAttempts.reduce((sum, attempt) => sum + attempt.score, 0) /
+              comparisonAttempts.length) *
+              10,
+          ) / 10
+        : result.score;
+    const scoreHistory = comparisonAttempts.slice(-8);
+    const scorePercentForAttempt = (attempt: CbtAttempt) => {
+      const attemptMaxScore =
+        attempt.questionResults.length * attempt.marksPerCorrect;
+      return attemptMaxScore > 0
+        ? Math.max(0, Math.min(100, (attempt.score / attemptMaxScore) * 100))
+        : 0;
+    };
+    const progressMetrics = [
+      {
+        label: "Correct",
+        value: `${result.correctCount}/${totalQuestions}`,
+        detail: `+${result.correctCount * result.marksPerCorrect} marks`,
+        percent:
+          totalQuestions > 0
+            ? Math.round((result.correctCount / totalQuestions) * 100)
+            : 0,
+        tone: "correct",
+      },
+      {
+        label: "Incorrect",
+        value: `${result.incorrectCount}/${totalQuestions}`,
+        detail: `−${result.negativeMarks} marks lost`,
+        percent:
+          totalQuestions > 0
+            ? Math.round((result.incorrectCount / totalQuestions) * 100)
+            : 0,
+        tone: "incorrect",
+      },
+      {
+        label: "Skipped",
+        value: `${result.skippedCount}/${totalQuestions}`,
+        detail: "Not attempted",
+        percent:
+          totalQuestions > 0
+            ? Math.round((result.skippedCount / totalQuestions) * 100)
+            : 0,
+        tone: "skipped",
+      },
+      {
+        label: "Accuracy",
+        value: `${accuracy}%`,
+        detail: `${result.correctCount} correct of ${attemptedCount} attempted`,
+        percent: accuracy,
+        tone: "accuracy",
+      },
+      {
+        label: "Completed",
+        value: `${completionPercent}%`,
+        detail: `${attemptedCount} of ${totalQuestions} questions`,
+        percent: completionPercent,
+        tone: "completed",
+      },
+      {
+        label: "Time taken",
+        value: formatAttemptDuration(result.timeTakenSeconds),
+        detail: `of ${formatAttemptDuration(result.timeLimitSeconds)}`,
+        percent:
+          result.timeLimitSeconds > 0
+            ? Math.min(
+                100,
+                Math.round((result.timeTakenSeconds / result.timeLimitSeconds) * 100),
+              )
+            : 0,
+        tone: "time",
+      },
+    ];
 
     return (
       <section aria-labelledby="cbt-result-title" className="cbt-result-page">
-        <div className="cbt-result-header">
+        <div className="cbt-result-back">
           <button
             className="text-button"
             onClick={() => setView("library")}
@@ -1328,11 +1432,6 @@ export function CbtPractice({
             <ArrowLeft size={16} />
             Practice library
           </button>
-          <div>
-            <p className="eyebrow">Test submitted</p>
-            <h1 id="cbt-result-title">{result.paperName}</h1>
-            <p>{formatAttemptDate(result.attemptedOn)} · Finished in {formatAttemptDuration(result.timeTakenSeconds)}</p>
-          </div>
         </div>
 
         {!resultSaved && (
@@ -1350,61 +1449,177 @@ export function CbtPractice({
           </div>
         )}
 
-        <div className="cbt-result-score">
-          <div>
-            <span>Your score</span>
-            <strong>{result.score}<small> / {maxScore}</small></strong>
+        <section className="cbt-result-hero">
+          <div className="cbt-result-hero-copy">
+            <p className="eyebrow">Practice test result</p>
+            <h1 id="cbt-result-title">{result.paperName}</h1>
+            <p>
+              {totalQuestions} Questions · {maxScore} Marks ·{" "}
+              {Math.round(result.timeLimitSeconds / 60)} min
+              <span>{formatAttemptDate(result.attemptedOn)}</span>
+            </p>
           </div>
-          <div className="cbt-result-score-note">
-            <span>{result.marksPerCorrect} for correct</span>
-            <span>−{result.negativeMarksPerWrong} for incorrect</span>
-            <span>0 for skipped</span>
-          </div>
-        </div>
-
-        <div aria-label="Attempt summary" className="cbt-result-stats">
-          <article className="is-correct"><span>Correct</span><strong>{result.correctCount}</strong></article>
-          <article className="is-incorrect"><span>Incorrect</span><strong>{result.incorrectCount}</strong></article>
-          <article><span>Skipped</span><strong>{result.skippedCount}</strong></article>
-          <article><span>Negative marks</span><strong>−{result.negativeMarks}</strong></article>
-          <article><span>Accuracy</span><strong>{accuracy}%</strong></article>
-          <article><span>Total time</span><strong>{formatAttemptDuration(result.timeTakenSeconds)}</strong></article>
-        </div>
-
-        <section className="cbt-subject-results">
-          <div className="cbt-result-section-heading">
-            <h2>Subject breakdown</h2>
-            <p>Biology combines Botany and Zoology.</p>
-          </div>
-          <div className="cbt-subject-result-grid">
-            {subjectStats.map((stats) => (
-              <article
-                className={`cbt-subject-result-card is-${stats.subject.toLowerCase()}`}
-                key={stats.subject}
+          <div className="cbt-result-hero-actions">
+            <span className="cbt-result-attempt-pill">Attempt {attemptNumber}</span>
+            {activePaper && (
+              <button
+                className="outline-button"
+                onClick={() => startPaper(activePaper)}
+                type="button"
               >
-                <div className="cbt-subject-result-card-heading">
-                  <h3>{stats.subject}</h3>
-                  <span>{stats.total} questions</span>
+                Reattempt
+              </button>
+            )}
+            <a className="cbt-result-detail-button" href="#cbt-question-review">
+              Detailed Analysis <ArrowRight size={15} />
+            </a>
+          </div>
+        </section>
+
+        <nav aria-label="Result sections" className="cbt-result-tabs">
+          <a className="is-active" href="#cbt-result-summary">Result Summary</a>
+          <a href="#cbt-performance-comparison">Performance Comparison</a>
+        </nav>
+
+        <section aria-label="Score summary" className="cbt-result-score-grid" id="cbt-result-summary">
+          <article className="cbt-result-score-card is-score">
+            <div>
+              <span>Score</span>
+              <strong>{result.score}<small>/{maxScore}</small></strong>
+            </div>
+            <div className="cbt-result-score-progress">
+              <span style={{ width: `${scorePercent}%` }} />
+            </div>
+            <small>{result.marksPerCorrect} for correct · −{result.negativeMarksPerWrong} for incorrect</small>
+          </article>
+          <article className="cbt-result-score-card is-deduction">
+            <div>
+              <span>Negative marks</span>
+              <strong>−{result.negativeMarks}</strong>
+            </div>
+            <p>{result.incorrectCount} incorrect answers · {result.skippedCount} skipped</p>
+          </article>
+        </section>
+
+        <section aria-label="Your progress" className="cbt-result-progress">
+          <div className="cbt-result-progress-heading">
+            <h2>Your Progress</h2>
+            <span>Finished in {formatAttemptDuration(result.timeTakenSeconds)}</span>
+          </div>
+          <div className="cbt-result-progress-grid">
+            {progressMetrics.map((metric) => (
+              <article className={`is-${metric.tone}`} key={metric.label}>
+                <div className="cbt-result-progress-card-heading">
+                  <span>{metric.label}</span>
+                  <strong>{metric.value}</strong>
                 </div>
-                <div className="cbt-subject-result-score">
-                  <strong>{stats.score}</strong>
-                  <span>/ {stats.maxScore} marks</span>
-                  <small>{stats.accuracy}% accuracy</small>
+                <div className="cbt-result-progress-track">
+                  <span style={{ width: `${metric.percent}%` }} />
                 </div>
-                <div className="cbt-subject-result-metrics">
-                  <span><strong>{stats.correct}</strong> correct</span>
-                  <span><strong>{stats.incorrect}</strong> incorrect</span>
-                  <span><strong>{stats.skipped}</strong> skipped</span>
-                </div>
+                <small>{metric.detail}</small>
               </article>
             ))}
           </div>
         </section>
 
-        <section aria-label="Question review" className="cbt-question-review">
+        <section className="cbt-subject-results">
           <div className="cbt-result-section-heading">
             <div>
-              <h2>Review questions</h2>
+              <h2>Section Wise Performance</h2>
+              <p>Scores and time are calculated from your responses.</p>
+            </div>
+          </div>
+          <div className="cbt-result-table-wrap">
+            <table className="cbt-result-table">
+              <thead>
+                <tr>
+                  <th>Section</th>
+                  <th>Score</th>
+                  <th>Correct</th>
+                  <th>Incorrect</th>
+                  <th>Skipped</th>
+                  <th>Accuracy</th>
+                  <th>Time Taken</th>
+                </tr>
+              </thead>
+              <tbody>
+                {subjectStats.map((stats) => (
+                  <tr key={stats.subject}>
+                    <th scope="row">{stats.subject}</th>
+                    <td>{stats.score}/{stats.maxScore}</td>
+                    <td>{stats.correct}</td>
+                    <td>{stats.incorrect}</td>
+                    <td>{stats.skipped}</td>
+                    <td>{stats.accuracy}%</td>
+                    <td>{formatAttemptDuration(stats.timeTaken)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section aria-labelledby="cbt-performance-title" className="cbt-result-comparison" id="cbt-performance-comparison">
+          <div className="cbt-result-section-heading">
+            <div>
+              <h2 id="cbt-performance-title">Performance Comparison</h2>
+              <p>Compared with your other attempts on this paper.</p>
+            </div>
+          </div>
+          <div className="cbt-result-comparison-grid">
+            {[
+              { label: "This Attempt", score: result.score, tone: "current" },
+              { label: "Personal Best", score: bestScore, tone: "best" },
+              { label: "Your Average", score: averageScore, tone: "average" },
+            ].map((item) => {
+              const percent =
+                maxScore > 0
+                  ? Math.max(0, Math.min(100, (item.score / maxScore) * 100))
+                  : 0;
+              return (
+                <article className={`cbt-result-comparison-card is-${item.tone}`} key={item.label}>
+                  <div className="cbt-result-comparison-card-title">
+                    <strong>{item.label}</strong>
+                    <span>Personal attempts</span>
+                  </div>
+                  <div className="cbt-result-comparison-score">
+                    <span>Score</span>
+                    <strong>{item.score}<small>/{maxScore}</small></strong>
+                  </div>
+                  <div className="cbt-result-progress-track">
+                    <span style={{ width: `${percent}%` }} />
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+          <div className="cbt-result-score-history">
+            <h3>Score Trend</h3>
+            {scoreHistory.length > 1 ? (
+              <div aria-label="Scores from your recent attempts" className="cbt-result-chart">
+                {scoreHistory.map((attempt) => {
+                  const percent = scorePercentForAttempt(attempt);
+                  return (
+                    <div className="cbt-result-chart-column" key={attempt.id}>
+                      <strong>{attempt.score}</strong>
+                      <div className="cbt-result-chart-track">
+                        <span style={{ height: `${Math.max(4, percent)}%` }} />
+                      </div>
+                      <small>Attempt {comparisonAttempts.indexOf(attempt) + 1}</small>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <p>Your score trend will appear after another attempt on this paper.</p>
+            )}
+          </div>
+        </section>
+
+        <section aria-label="Question review" className="cbt-question-review" id="cbt-question-review">
+          <div className="cbt-result-section-heading">
+            <div>
+              <h2>Detailed Analysis</h2>
               <p>Select a number to see your answer, the key, and time taken.</p>
             </div>
             <span className="cbt-review-count">{result.questionResults.length} questions</span>
