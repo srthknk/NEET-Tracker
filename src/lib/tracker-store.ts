@@ -68,6 +68,7 @@ export async function getTracker(): Promise<TrackerState> {
     ...tracker,
     scheduleTasks: tracker.scheduleTasks ?? [],
     testRecords: tracker.testRecords ?? [],
+    cbtAttempts: tracker.cbtAttempts ?? [],
     chapters: tracker.chapters.map((chapter) => ({
       ...chapter,
       lectures: chapter.lectures.map((lecture) => ({
@@ -374,6 +375,52 @@ export async function updateTracker(
             attemptedOn: action.attemptedOn,
             timeTakenMinutes: action.timeTakenMinutes,
             marks: action.marks,
+            createdAt: updatedAt,
+          },
+        },
+        $set: { updatedAt },
+      });
+      break;
+    }
+
+    case "save-cbt-attempt": {
+      const tracker = await getTracker();
+      const existing = tracker.cbtAttempts.find((item) => item.id === action.id);
+      if (existing) {
+        return tracker;
+      }
+
+      const correctCount = action.questionResults.filter(
+        (question) => question.selectedAnswer === question.correctAnswer,
+      ).length;
+      const incorrectCount = action.questionResults.filter(
+        (question) =>
+          question.selectedAnswer !== null &&
+          question.selectedAnswer !== question.correctAnswer,
+      ).length;
+      const skippedCount =
+        action.questionResults.length - correctCount - incorrectCount;
+      const negativeMarks =
+        incorrectCount * action.negativeMarksPerWrong;
+
+      await updateIfCurrent(collection, tracker.revision, {
+        $push: {
+          cbtAttempts: {
+            id: action.id,
+            paperId: action.paperId,
+            paperName: action.paperName,
+            attemptedOn: action.attemptedOn,
+            timeLimitSeconds: action.timeLimitSeconds,
+            timeTakenSeconds: action.timeTakenSeconds,
+            marksPerCorrect: action.marksPerCorrect,
+            negativeMarksPerWrong: action.negativeMarksPerWrong,
+            correctCount,
+            incorrectCount,
+            skippedCount,
+            negativeMarks,
+            score:
+              correctCount * action.marksPerCorrect - negativeMarks,
+            questionResults: action.questionResults,
             createdAt: updatedAt,
           },
         },

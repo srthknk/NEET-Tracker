@@ -7,7 +7,7 @@ installable responsive PWA.
 
 ## Local setup
 
-1. Install Node.js 22 or later.
+1. Install Node.js 22.13 or later.
 2. If you already have a local environment file with your credentials, keep it
    and add any missing variables from `.env.example`; otherwise copy
    `.env.example` to `.env.local`.
@@ -47,6 +47,24 @@ date, full-syllabus or part-test type, time taken (up to three hours), and
 marks out of 720. Part tests can include comma-separated chapter lists for
 Physics, Chemistry, and Biology. The dashboard keeps a saved history and
 calculates best and average scores.
+
+## Practice CBT
+
+Import a question PDF and an answer-key PDF, exclude pages you do not need,
+then review the detected questions and answer matches before saving a paper.
+The system parser extracts answers from the answer-key PDF, and the backend
+checks that every detected question has exactly one readable answer. Review
+the extracted answers before saving; the check confirms coverage and
+uniqueness, not whether the uploaded key is officially correct. Older papers
+without a completed system check must be re-imported.
+
+The exam shows the original question-page images and does not display answer
+solutions. Attempts record each response and time per question, then report
+the score, negative marks, skipped questions, and subject breakdown.
+
+The question PDF, answer-key PDF, and saved papers stay in the current
+browser's IndexedDB. Attempt results sync to MongoDB with the tracker, so
+papers must be imported again on another browser or device.
 
 ## Discipline
 

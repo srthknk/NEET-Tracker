@@ -64,6 +64,43 @@ export type TestRecord = {
   createdAt: string;
 };
 
+export type PracticeAnswer = "A" | "B" | "C" | "D";
+export type PracticeSubject =
+  | "Physics"
+  | "Chemistry"
+  | "Biology"
+  | "Botany"
+  | "Zoology"
+  | "Other";
+
+export type CbtQuestionResult = {
+  questionId: string;
+  questionNumber: number;
+  subject: PracticeSubject;
+  selectedAnswer: PracticeAnswer | null;
+  correctAnswer: PracticeAnswer;
+  timeSpentSeconds: number;
+  markedForReview: boolean;
+};
+
+export type CbtAttempt = {
+  id: string;
+  paperId: string;
+  paperName: string;
+  attemptedOn: string;
+  timeLimitSeconds: number;
+  timeTakenSeconds: number;
+  marksPerCorrect: number;
+  negativeMarksPerWrong: number;
+  correctCount: number;
+  incorrectCount: number;
+  skippedCount: number;
+  negativeMarks: number;
+  score: number;
+  questionResults: CbtQuestionResult[];
+  createdAt: string;
+};
+
 export type TrackerState = {
   _id: string;
   startDate: string;
@@ -71,6 +108,7 @@ export type TrackerState = {
   bufferDays: BufferDay[];
   scheduleTasks: ScheduleTask[];
   testRecords: TestRecord[];
+  cbtAttempts: CbtAttempt[];
   unlockedChapterIds: string[];
   revision: number;
   updatedAt: string;
@@ -132,4 +170,16 @@ export type TrackerAction =
       attemptedOn: string;
       timeTakenMinutes: number;
       marks: number;
+    }
+  | {
+      type: "save-cbt-attempt";
+      id: string;
+      paperId: string;
+      paperName: string;
+      attemptedOn: string;
+      timeLimitSeconds: number;
+      timeTakenSeconds: number;
+      marksPerCorrect: number;
+      negativeMarksPerWrong: number;
+      questionResults: CbtQuestionResult[];
     };

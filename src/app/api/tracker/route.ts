@@ -34,6 +34,24 @@ const addTestRecordSchema = z
     }
   });
 
+const answerOptionSchema = z.enum(["A", "B", "C", "D"]);
+const cbtQuestionResultSchema = z.object({
+  questionId: z.string().uuid(),
+  questionNumber: z.number().int().min(1).max(300),
+  subject: z.enum([
+    "Physics",
+    "Chemistry",
+    "Biology",
+    "Botany",
+    "Zoology",
+    "Other",
+  ]),
+  selectedAnswer: answerOptionSchema.nullable(),
+  correctAnswer: answerOptionSchema,
+  timeSpentSeconds: z.number().int().min(0).max(10_800),
+  markedForReview: z.boolean(),
+});
+
 const actionSchema = z.union([
   z.object({
     type: z.literal("toggle-lecture"),
@@ -83,6 +101,18 @@ const actionSchema = z.union([
     completed: z.boolean(),
   }),
   addTestRecordSchema,
+  z.object({
+    type: z.literal("save-cbt-attempt"),
+    id: z.string().uuid(),
+    paperId: z.string().uuid(),
+    paperName: z.string().trim().min(1).max(120),
+    attemptedOn: z.iso.date(),
+    timeLimitSeconds: z.number().int().min(60).max(10_800),
+    timeTakenSeconds: z.number().int().min(0).max(10_800),
+    marksPerCorrect: z.number().int().min(0).max(10),
+    negativeMarksPerWrong: z.number().int().min(0).max(10),
+    questionResults: z.array(cbtQuestionResultSchema).min(1).max(300),
+  }),
 ]);
 
 async function isAuthorized() {

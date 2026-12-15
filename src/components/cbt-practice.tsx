@@ -1,0 +1,2098 @@
+"use client";
+
+import Image from "next/image";
+import {
+  ArrowLeft,
+  ArrowRight,
+  BookOpen,
+  Check,
+  Clock3,
+  FileText,
+  Flag,
+  Maximize2,
+  Minus,
+  Minimize2,
+  PanelRight,
+  Plus,
+  RotateCcw,
+  Save,
+  Trash2,
+  X,
+} from "lucide-react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+} from "react";
+import type {
+  CbtAttempt,
+  CbtQuestionResult,
+  PracticeAnswer,
+  PracticeSubject,
+  TrackerAction,
+} from "@/lib/types";
+import {
+  systemAnswerVerificationResultSchema,
+  type SystemAnswerVerificationResult,
+} from "@/lib/cbt-system-answer-verification";
+import {
+  buildQuestionImages,
+  getPracticeAnswerOptions,
+  renderPdfPagePreviews,
+  type PdfPagePreview,
+} from "@/lib/cbt-pdf";
+import {
+  deletePracticePaper,
+  listPracticePapers,
+  savePracticePaper,
+  type PracticePaper,
+  type PracticeQuestion,
+} from "@/lib/cbt-storage";
+
+type CbtAction = Extract<TrackerAction, { type: "save-cbt-attempt" }>;
+type View = "library" | "import" | "review" | "attempt" | "result";
+type PaperFileKind = "questions" | "answerKey";
+type UploadDraft = {
+  file: File | null;
+  pages: PdfPagePreview[];
+  selectedPages: number[];
+  loading: boolean;
+  progress: string;
+};
+type DraftQuestion = PracticeQuestion;
+type SubjectFilter = "All" | PracticeSubject;
+type ResultSubjectFilter = "All" | "Physics" | "Chemistry" | "Biology" | "Other";
+type VerifiedAnswerResult = SystemAnswerVerificationResult & {
+  answerSignature: string;
+};
+type VerificationStatus = SystemAnswerVerificationResult["rows"][number]["status"];
+
+const subjectNames: PracticeSubject[] = [
+  "Physics",
+  "Chemistry",
+  "Biology",
+  "Botany",
+  "Zoology",
+  "Other",
+];
+const resultSubjectFilters: ResultSubjectFilter[] = [
+  "All",
+  "Physics",
+  "Chemistry",
+  "Biology",
+  "Other",
+];
+const answerOptions = getPracticeAnswerOptions();
+
+function getResultSubject(subject: PracticeSubject): Exclude<ResultSubjectFilter, "All"> {
+  if (subject === "Botany" || subject === "Zoology") {
+    return "Biology";
+  }
+  return subject;
+}
+
+function getQuestionResultStatus(
+  item: CbtQuestionResult,
+): "correct" | "incorrect" | "skipped" {
+  if (item.selectedAnswer === null) {
+    return "skipped";
+  }
+  return item.selectedAnswer === item.correctAnswer ? "correct" : "incorrect";
+}
+
+function timerDeadlineAfter(seconds: number) {
+  return Date.now() + seconds * 1000;
+}
+
+function secondsUntil(deadline: number) {
+  return Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+}
+
+const emptyUpload = (): UploadDraft => ({
+  file: null,
+  pages: [],
+  selectedPages: [],
+  loading: false,
+  progress: "",
+});
+
+function getErrorMessage(error: unknown) {
+  return error instanceof Error ? error.message : "The PDF could not be processed.";
+}
+
+function getApiErrorMessage(value: unknown) {
+  if (typeof value !== "object" || value === null || !("error" in value)) {
+    return null;
+  }
+  return typeof value.error === "string" ? value.error : null;
+}
+
+function getVerificationStatusLabel(status: VerificationStatus) {
+  const labels: Record<VerificationStatus, string> = {
+    detected: "Detected",
+    missing: "Missing",
+    duplicate: "Duplicate",
+    unreadable: "Could not read",
+  };
+  return labels[status];
+}
+
+function getAnswerSignature(questions: DraftQuestion[]) {
+  const entries: [string, number, PracticeAnswer | null][] = questions.map(
+    (question) => [question.id, question.number, question.correctAnswer],
+  );
+  entries.sort(([leftId], [rightId]) => leftId.localeCompare(rightId));
+  return JSON.stringify(entries);
+}
+
+function formatClock(totalSeconds: number) {
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  return hours > 0
+    ? `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`
+    : `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+}
+
+function formatAttemptDate(value: string) {
+  const [year, month, day] = value.split("-").map(Number);
+  return new Intl.DateTimeFormat("en-IN", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  }).format(new Date(year, month - 1, day));
+}
+
+function formatAttemptDuration(totalSeconds: number) {
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  return hours > 0
+    ? `${hours}h ${minutes}m ${seconds}s`
+    : `${minutes}m ${seconds}s`;
+}
+
+function BlobImage({
+  blob,
+  alt,
+  className,
+  imageScale = 1,
+}: {
+  blob: Blob;
+  alt: string;
+  className: string;
+  imageScale?: number;
+}) {
+  const [source, setSource] = useState("");
+
+  useEffect(() => {
+    const objectUrl = URL.createObjectURL(blob);
+    const frame = requestAnimationFrame(() => setSource(objectUrl));
+    return () => {
+      cancelAnimationFrame(frame);
+      URL.revokeObjectURL(objectUrl);
+    };
+  }, [blob]);
+
+  if (!source) {
+    return <div aria-hidden="true" className={`${className} is-loading`} />;
+  }
+
+  return (
+    <div className={className}>
+      <Image
+        alt={alt}
+        fill
+        loading="lazy"
+        sizes="(max-width: 900px) 90vw, 65vw"
+        src={source}
+        style={
+          imageScale === 1
+            ? undefined
+            : {
+                transform: `scale(${imageScale})`,
+                transformOrigin: "top left",
+              }
+        }
+        unoptimized
+      />
+    </div>
+  );
+}
+
+function PageSelection({
+  title,
+  upload,
+  kind,
+  onToggle,
+  onSelectAll,
+}: {
+  title: string;
+  upload: UploadDraft;
+  kind: PaperFileKind;
+  onToggle: (kind: PaperFileKind, pageNumber: number) => void;
+  onSelectAll: (kind: PaperFileKind, selected: boolean) => void;
+}) {
+  if (!upload.file) {
+    return null;
+  }
+
+  return (
+    <section className="cbt-page-selection">
+      <div className="cbt-page-selection-heading">
+        <div>
+          <h3>{title}</h3>
+          <p>
+            {upload.selectedPages.length} of {upload.pages.length} pages included
+            {upload.loading ? ` · ${upload.progress}` : ""}
+          </p>
+        </div>
+        <div className="cbt-page-actions">
+          <button
+            className="text-button"
+            disabled={upload.loading}
+            onClick={() => onSelectAll(kind, true)}
+            type="button"
+          >
+            Select all
+          </button>
+          <button
+            className="text-button"
+            disabled={upload.loading}
+            onClick={() => onSelectAll(kind, false)}
+            type="button"
+          >
+            Clear
+          </button>
+        </div>
+      </div>
+      <div className="cbt-page-grid">
+        {upload.pages.map((page) => {
+          const included = upload.selectedPages.includes(page.pageNumber);
+          return (
+            <label
+              className={`cbt-page-thumb${included ? " is-included" : " is-excluded"}`}
+              key={page.pageNumber}
+            >
+              <input
+                checked={included}
+                disabled={upload.loading}
+                onChange={() => onToggle(kind, page.pageNumber)}
+                type="checkbox"
+              />
+              <Image
+                alt={`PDF page ${page.pageNumber} preview`}
+                height={180}
+                src={page.thumbnail}
+                unoptimized
+                width={135}
+              />
+              <span>
+                Page {page.pageNumber}
+                {included ? <Check aria-hidden="true" size={14} /> : <X aria-hidden="true" size={14} />}
+              </span>
+            </label>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+export function CbtPractice({
+  attempts,
+  today,
+  isSaving,
+  onSaveAttempt,
+}: {
+  attempts: CbtAttempt[];
+  today: string;
+  isSaving: boolean;
+  onSaveAttempt: (action: CbtAction) => Promise<boolean>;
+}) {
+  const [view, setView] = useState<View>("library");
+  const [papers, setPapers] = useState<PracticePaper[]>([]);
+  const [paperTitle, setPaperTitle] = useState("");
+  const [durationDraft, setDurationDraft] = useState("180");
+  const [marksDraft, setMarksDraft] = useState("4");
+  const [negativeDraft, setNegativeDraft] = useState("1");
+  const [questionUpload, setQuestionUpload] = useState<UploadDraft>(emptyUpload);
+  const [answerUpload, setAnswerUpload] = useState<UploadDraft>(emptyUpload);
+  const [questions, setQuestions] = useState<DraftQuestion[]>([]);
+  const [reviewFilter, setReviewFilter] = useState<"all" | "unmatched">("all");
+  const [reviewPage, setReviewPage] = useState(0);
+  const [isProcessing, setIsProcessing] = useState(false);
+  const [progress, setProgress] = useState("");
+  const [error, setError] = useState("");
+  const [libraryError, setLibraryError] = useState("");
+  const [activePaper, setActivePaper] = useState<PracticePaper | null>(null);
+  const [questionIndex, setQuestionIndex] = useState(0);
+  const [activeSubject, setActiveSubject] = useState<SubjectFilter>("All");
+  const [answers, setAnswers] = useState<Record<string, PracticeAnswer>>({});
+  const [markedQuestions, setMarkedQuestions] = useState<Record<string, boolean>>({});
+  const [timeSpent, setTimeSpent] = useState<Record<string, number>>({});
+  const [remainingSeconds, setRemainingSeconds] = useState(0);
+  const [attemptDate, setAttemptDate] = useState(today);
+  const [showSubmitConfirmation, setShowSubmitConfirmation] = useState(false);
+  const [result, setResult] = useState<CbtAttempt | null>(null);
+  const [resultSubjectFilter, setResultSubjectFilter] =
+    useState<ResultSubjectFilter>("All");
+  const [selectedResultQuestionId, setSelectedResultQuestionId] =
+    useState<string | null>(null);
+  const [pendingSave, setPendingSave] = useState<CbtAction | null>(null);
+  const [resultSaved, setResultSaved] = useState(false);
+  const [showPalette, setShowPalette] = useState(false);
+  const [questionImageZoom, setQuestionImageZoom] = useState(1);
+  const [visitedQuestions, setVisitedQuestions] = useState<Record<string, boolean>>({});
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isVerifyingAnswerKey, setIsVerifyingAnswerKey] = useState(false);
+  const [verificationError, setVerificationError] = useState("");
+  const [verificationResult, setVerificationResult] =
+    useState<VerifiedAnswerResult | null>(null);
+  const timerDeadline = useRef(0);
+  const submitStarted = useRef(false);
+
+  useEffect(() => {
+    let active = true;
+    void listPracticePapers()
+      .then((loadedPapers) => {
+        if (active) {
+          setPapers(loadedPapers.sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
+        }
+      })
+      .catch((loadError: unknown) => {
+        if (active) {
+          setLibraryError(getErrorMessage(loadError));
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isFullscreen) {
+      return;
+    }
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [isFullscreen]);
+
+  const updateUpload = useCallback(
+    (kind: PaperFileKind, updater: (current: UploadDraft) => UploadDraft) => {
+      if (kind === "questions") {
+        setQuestionUpload(updater);
+      } else {
+        setAnswerUpload(updater);
+      }
+    },
+    [],
+  );
+
+  async function handlePdfChange(
+    kind: PaperFileKind,
+    event: ChangeEvent<HTMLInputElement>,
+  ) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) {
+      return;
+    }
+
+    setError("");
+    updateUpload(kind, () => ({
+      ...emptyUpload(),
+      file,
+      loading: true,
+      progress: "Preparing page previews…",
+    }));
+    if (kind === "questions") {
+      setPaperTitle(file.name.replace(/\.pdf$/i, ""));
+    } else {
+      setVerificationResult(null);
+      setVerificationError("");
+    }
+
+    try {
+      const previews = await renderPdfPagePreviews(file, (page, total) => {
+        updateUpload(kind, (current) => ({
+          ...current,
+          progress: `Rendering page ${page} of ${total}`,
+        }));
+      });
+      updateUpload(kind, (current) => ({
+        ...current,
+        pages: previews,
+        selectedPages: previews.map((page) => page.pageNumber),
+        loading: false,
+        progress: "",
+      }));
+    } catch (loadError) {
+      updateUpload(kind, () => emptyUpload());
+      setError(getErrorMessage(loadError));
+    }
+  }
+
+  function togglePage(kind: PaperFileKind, pageNumber: number) {
+    updateUpload(kind, (current) => ({
+      ...current,
+      selectedPages: current.selectedPages.includes(pageNumber)
+        ? current.selectedPages.filter((number) => number !== pageNumber)
+        : [...current.selectedPages, pageNumber],
+    }));
+  }
+
+  function selectAllPages(kind: PaperFileKind, selected: boolean) {
+    updateUpload(kind, (current) => ({
+      ...current,
+      selectedPages: selected
+        ? current.pages.map((page) => page.pageNumber)
+        : [],
+    }));
+  }
+
+  async function processSelectedPages() {
+    if (!questionUpload.file || !answerUpload.file) {
+      setError("Choose both the question PDF and answer-key PDF.");
+      return;
+    }
+    if (questionUpload.selectedPages.length === 0 || answerUpload.selectedPages.length === 0) {
+      setError("Keep at least one page selected in each PDF.");
+      return;
+    }
+
+    setError("");
+    setIsProcessing(true);
+    try {
+      const extracted = await buildQuestionImages(
+        questionUpload.file,
+        questionUpload.selectedPages,
+        answerUpload.file,
+        answerUpload.selectedPages,
+        (label, page, total) => setProgress(`${label}: ${page} of ${total}`),
+      );
+      setQuestions(
+        extracted.map((question) => ({
+          ...question,
+          id: crypto.randomUUID(),
+        })),
+      );
+      setVerificationResult(null);
+      setVerificationError("");
+      setReviewPage(0);
+      setReviewFilter("all");
+      setView("review");
+    } catch (processError) {
+      setError(getErrorMessage(processError));
+    } finally {
+      setIsProcessing(false);
+      setProgress("");
+    }
+  }
+
+  const unmatchedCount = questions.filter(
+    (question) => question.correctAnswer === null,
+  ).length;
+  const visibleReviewQuestions = useMemo(() => {
+    const filtered =
+      reviewFilter === "unmatched"
+        ? questions.filter((question) => question.correctAnswer === null)
+        : questions;
+    return {
+      filtered,
+      pageQuestions: filtered.slice(reviewPage * 20, reviewPage * 20 + 20),
+    };
+  }, [questions, reviewFilter, reviewPage]);
+
+  function updateQuestion(
+    questionId: string,
+    change: Partial<Pick<DraftQuestion, "subject" | "correctAnswer">>,
+  ) {
+    if ("correctAnswer" in change) {
+      setVerificationResult(null);
+      setVerificationError("");
+    }
+    setQuestions((current) =>
+      current.map((question) =>
+        question.id === questionId ? { ...question, ...change } : question,
+      ),
+    );
+  }
+
+  async function verifyAnswerKey() {
+    if (questions.length === 0) {
+      setVerificationError("Extract questions before checking the answer key.");
+      return;
+    }
+
+    setIsVerifyingAnswerKey(true);
+    setVerificationError("");
+    setVerificationResult(null);
+    try {
+      const response = await fetch("/api/cbt/verify-answer-key", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          expectedQuestionNumbers: questions.map((question) => question.number),
+          systemEntries: questions.map((question) => ({
+            questionNumber: question.number,
+            answer: question.correctAnswer,
+          })),
+        }),
+      });
+      if (!response.ok) {
+        let errorBody: unknown = null;
+        try {
+          errorBody = await response.json();
+        } catch {
+          errorBody = null;
+        }
+        throw new Error(
+          getApiErrorMessage(errorBody) ??
+            `Answer-key verification failed (${response.status}).`,
+        );
+      }
+      let responseResult: unknown;
+      try {
+        responseResult = await response.json();
+      } catch {
+        throw new Error("The answer-key check returned an invalid response.");
+      }
+      const parsedResult =
+        systemAnswerVerificationResultSchema.safeParse(responseResult);
+      if (!parsedResult.success) {
+        throw new Error("The answer-key check returned an unexpected result.");
+      }
+      setVerificationResult({
+        ...parsedResult.data,
+        answerSignature: getAnswerSignature(questions),
+      });
+    } catch (verificationFailure) {
+      setVerificationError(getErrorMessage(verificationFailure));
+    } finally {
+      setIsVerifyingAnswerKey(false);
+    }
+  }
+
+  async function savePaper() {
+    if (!paperTitle.trim()) {
+      setError("Enter a name for this practice paper.");
+      return;
+    }
+    if (questions.length === 0 || unmatchedCount > 0) {
+      setError(
+        unmatchedCount > 0
+          ? "Match every question with an answer before saving."
+          : "No questions are ready to save.",
+      );
+      return;
+    }
+    if (
+      !verificationResult?.verified ||
+      verificationResult.answerSignature !== getAnswerSignature(questions)
+    ) {
+      setError("Run and pass answer-key verification before saving.");
+      return;
+    }
+
+    const durationMinutes = Number(durationDraft);
+    const marksPerCorrect = Number(marksDraft);
+    const negativeMarksPerWrong = Number(negativeDraft);
+    if (
+      !Number.isInteger(durationMinutes) ||
+      durationMinutes < 1 ||
+      durationMinutes > 180 ||
+      !Number.isInteger(marksPerCorrect) ||
+      marksPerCorrect < 0 ||
+      marksPerCorrect > 10 ||
+      !Number.isInteger(negativeMarksPerWrong) ||
+      negativeMarksPerWrong < 0 ||
+      negativeMarksPerWrong > 10
+    ) {
+      setError("Check the duration and scoring values before saving.");
+      return;
+    }
+
+    setError("");
+    const paper: PracticePaper = {
+      id: crypto.randomUUID(),
+      title: paperTitle.trim(),
+      durationMinutes,
+      marksPerCorrect,
+      negativeMarksPerWrong,
+      answerKeyVerification: {
+        verified: true,
+        method: "system",
+        expectedCount: verificationResult.expectedCount,
+        matchedCount: verificationResult.matchedCount,
+        verifiedAt: new Date().toISOString(),
+      },
+      questions,
+      createdAt: new Date().toISOString(),
+    };
+
+    try {
+      await savePracticePaper(paper);
+      setPapers((current) =>
+        [paper, ...current].sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+      );
+      setQuestionUpload(emptyUpload());
+      setAnswerUpload(emptyUpload());
+      setQuestions([]);
+      setView("library");
+    } catch (saveError) {
+      setError(getErrorMessage(saveError));
+    }
+  }
+
+  async function removePaper(paperId: string) {
+    const paper = papers.find((item) => item.id === paperId);
+    if (
+      !paper ||
+      !window.confirm(`Remove "${paper.title}" and its local question images from this browser?`)
+    ) {
+      return;
+    }
+    try {
+      await deletePracticePaper(paperId);
+      setPapers((current) => current.filter((item) => item.id !== paperId));
+    } catch (deleteError) {
+      setLibraryError(getErrorMessage(deleteError));
+    }
+  }
+
+  function startPaper(paper: PracticePaper) {
+    if (paper.answerKeyVerification?.verified !== true) {
+      setLibraryError(
+        "This paper has not passed the system answer-key check. Re-import it to check the key.",
+      );
+      return;
+    }
+    if (paper.questions.length === 0) {
+      setLibraryError("This practice paper has no questions and cannot be started.");
+      return;
+    }
+    if (paper.questions.some((question) => !question.correctAnswer)) {
+      setLibraryError("This paper has unmatched answers. Re-import it and check the answer key.");
+      return;
+    }
+    setLibraryError("");
+    setActivePaper(paper);
+    setQuestionIndex(0);
+    setActiveSubject(getResultSubject(paper.questions[0].subject));
+    setAnswers({});
+    setMarkedQuestions({});
+    setVisitedQuestions({ [paper.questions[0].id]: true });
+    setQuestionImageZoom(1);
+    setTimeSpent({});
+    setAttemptDate(today);
+    setRemainingSeconds(paper.durationMinutes * 60);
+    timerDeadline.current = timerDeadlineAfter(paper.durationMinutes * 60);
+    submitStarted.current = false;
+    setResult(null);
+    setPendingSave(null);
+    setResultSaved(false);
+    setIsFullscreen(true);
+    setView("attempt");
+  }
+
+  const questionResults = useMemo<CbtQuestionResult[]>(
+    () =>
+      activePaper?.questions.map((question) => ({
+        questionId: question.id,
+        questionNumber: question.number,
+        subject: question.subject,
+        selectedAnswer: answers[question.id] ?? null,
+        correctAnswer: question.correctAnswer ?? "A",
+        timeSpentSeconds: timeSpent[question.id] ?? 0,
+        markedForReview: markedQuestions[question.id] ?? false,
+      })) ?? [],
+    [activePaper, answers, markedQuestions, timeSpent],
+  );
+
+  const submitAttempt = useCallback(async () => {
+    if (!activePaper || submitStarted.current) {
+      return;
+    }
+    submitStarted.current = true;
+    const timeLimitSeconds = activePaper.durationMinutes * 60;
+    const timeTakenSeconds = Math.max(
+      0,
+      Math.min(
+        timeLimitSeconds,
+        timeLimitSeconds - secondsUntil(timerDeadline.current),
+      ),
+    );
+    const correctCount = questionResults.filter(
+      (question) => question.selectedAnswer === question.correctAnswer,
+    ).length;
+    const incorrectCount = questionResults.filter(
+      (question) =>
+        question.selectedAnswer !== null &&
+        question.selectedAnswer !== question.correctAnswer,
+    ).length;
+    const skippedCount =
+      questionResults.length - correctCount - incorrectCount;
+    const negativeMarks =
+      incorrectCount * activePaper.negativeMarksPerWrong;
+    const attempt: CbtAttempt = {
+      id: crypto.randomUUID(),
+      paperId: activePaper.id,
+      paperName: activePaper.title,
+      attemptedOn: attemptDate,
+      timeLimitSeconds,
+      timeTakenSeconds,
+      marksPerCorrect: activePaper.marksPerCorrect,
+      negativeMarksPerWrong: activePaper.negativeMarksPerWrong,
+      correctCount,
+      incorrectCount,
+      skippedCount,
+      negativeMarks,
+      score: correctCount * activePaper.marksPerCorrect - negativeMarks,
+      questionResults,
+      createdAt: new Date().toISOString(),
+    };
+    const action: CbtAction = {
+      type: "save-cbt-attempt",
+      id: attempt.id,
+      paperId: activePaper.id,
+      paperName: activePaper.title,
+      attemptedOn: attempt.attemptedOn,
+      timeLimitSeconds: attempt.timeLimitSeconds,
+      timeTakenSeconds: attempt.timeTakenSeconds,
+      marksPerCorrect: attempt.marksPerCorrect,
+      negativeMarksPerWrong: attempt.negativeMarksPerWrong,
+      questionResults: attempt.questionResults,
+    };
+
+    setResult(attempt);
+    setResultSubjectFilter("All");
+    setSelectedResultQuestionId(null);
+    setIsFullscreen(false);
+    setView("result");
+    const saved = await onSaveAttempt(action);
+    setResultSaved(saved);
+    setPendingSave(saved ? null : action);
+  }, [
+    activePaper,
+    attemptDate,
+    onSaveAttempt,
+    questionResults,
+  ]);
+
+  useEffect(() => {
+    if (view !== "attempt" || !activePaper) {
+      return;
+    }
+    const timerId = window.setInterval(() => {
+      const secondsLeft = Math.max(
+        0,
+        Math.ceil((timerDeadline.current - Date.now()) / 1000),
+      );
+      setRemainingSeconds(secondsLeft);
+      if (document.visibilityState === "visible") {
+        const question = activePaper.questions[questionIndex];
+        if (question) {
+          setTimeSpent((current) => ({
+            ...current,
+            [question.id]: (current[question.id] ?? 0) + 1,
+          }));
+        }
+      }
+    }, 1000);
+    return () => window.clearInterval(timerId);
+  }, [activePaper, questionIndex, view]);
+
+  useEffect(() => {
+    if (view === "attempt" && remainingSeconds === 0) {
+      void submitAttempt();
+    }
+  }, [remainingSeconds, submitAttempt, view]);
+
+  const currentQuestion = activePaper?.questions[questionIndex] ?? null;
+  const visibleQuestionIndexes = useMemo(() => {
+    if (!activePaper) {
+      return [];
+    }
+    return activePaper.questions.flatMap((question, index) =>
+      activeSubject === "All" || getResultSubject(question.subject) === activeSubject
+        ? [index]
+        : [],
+    );
+  }, [activePaper, activeSubject]);
+
+  function selectSubject(subject: SubjectFilter) {
+    setActiveSubject(subject);
+    if (!activePaper) {
+      return;
+    }
+    const index = activePaper.questions.findIndex(
+      (question) => subject === "All" || getResultSubject(question.subject) === subject,
+    );
+    if (index >= 0) {
+      goToQuestion(index);
+    }
+  }
+
+  const goToQuestion = useCallback((index: number) => {
+    if (activePaper && index >= 0 && index < activePaper.questions.length) {
+      const question = activePaper.questions[index];
+      setQuestionIndex(index);
+      setActiveSubject(getResultSubject(question.subject));
+      setVisitedQuestions((current) => ({ ...current, [question.id]: true }));
+      setQuestionImageZoom(1);
+    }
+  }, [activePaper]);
+
+  const chooseAnswer = useCallback((answer: PracticeAnswer) => {
+    if (currentQuestion) {
+      setAnswers((current) => ({
+        ...current,
+        [currentQuestion.id]: answer,
+      }));
+    }
+  }, [currentQuestion]);
+
+  function clearAnswer() {
+    if (!currentQuestion) {
+      return;
+    }
+    setAnswers((current) => {
+      const updated = { ...current };
+      delete updated[currentQuestion.id];
+      return updated;
+    });
+  }
+
+  const toggleMarked = useCallback(() => {
+    if (!currentQuestion) {
+      return;
+    }
+    setMarkedQuestions((current) => ({
+      ...current,
+      [currentQuestion.id]: !current[currentQuestion.id],
+    }));
+  }, [currentQuestion]);
+
+  useEffect(() => {
+    if (view !== "attempt") {
+      return;
+    }
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.altKey || event.ctrlKey || event.metaKey) {
+        return;
+      }
+      const target = event.target;
+      if (
+        target instanceof HTMLElement &&
+        ["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName)
+      ) {
+        return;
+      }
+      const answerIndex = ["a", "b", "c", "d"].indexOf(event.key.toLowerCase());
+      if (answerIndex >= 0) {
+        event.preventDefault();
+        chooseAnswer(answerOptions[answerIndex]);
+      } else if (event.key === "Escape" && isFullscreen) {
+        event.preventDefault();
+        setIsFullscreen(false);
+      } else if (event.key === "ArrowRight") {
+        event.preventDefault();
+        goToQuestion(questionIndex + 1);
+      } else if (event.key === "ArrowLeft") {
+        event.preventDefault();
+        goToQuestion(questionIndex - 1);
+      } else if (event.key.toLowerCase() === "m") {
+        event.preventDefault();
+        toggleMarked();
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [
+    activePaper,
+    chooseAnswer,
+    currentQuestion,
+    goToQuestion,
+    isFullscreen,
+    questionIndex,
+    toggleMarked,
+    view,
+  ]);
+
+  async function retrySavingAttempt() {
+    if (!pendingSave) {
+      return;
+    }
+    const saved = await onSaveAttempt(pendingSave);
+    setResultSaved(saved);
+    if (saved) {
+      setPendingSave(null);
+    }
+  }
+
+  function openPastAttempt(attempt: CbtAttempt) {
+    setActivePaper(papers.find((paper) => paper.id === attempt.paperId) ?? null);
+    setResult(attempt);
+    setResultSubjectFilter("All");
+    setSelectedResultQuestionId(null);
+    setPendingSave(null);
+    setResultSaved(true);
+    setView("result");
+  }
+
+  const subjectStats = useMemo(() => {
+    if (!result) {
+      return [];
+    }
+    return resultSubjectFilters
+      .filter((subject) => subject !== "All")
+      .map((subject) => {
+        const subjectQuestions = result.questionResults.filter(
+          (question) => getResultSubject(question.subject) === subject,
+        );
+        const correct = subjectQuestions.filter(
+          (question) => getQuestionResultStatus(question) === "correct",
+        ).length;
+        const incorrect = subjectQuestions.filter(
+          (question) => getQuestionResultStatus(question) === "incorrect",
+        ).length;
+        const attempted = correct + incorrect;
+        return {
+          subject,
+          total: subjectQuestions.length,
+          correct,
+          incorrect,
+          skipped: subjectQuestions.length - attempted,
+          score:
+            correct * result.marksPerCorrect -
+            incorrect * result.negativeMarksPerWrong,
+          maxScore: subjectQuestions.length * result.marksPerCorrect,
+          accuracy: attempted > 0 ? Math.round((correct / attempted) * 100) : 0,
+        };
+      })
+      .filter((subject) => subject.total > 0);
+  }, [result]);
+  const resultQuestions = useMemo(() => {
+    if (!result) {
+      return [];
+    }
+    return result.questionResults.filter(
+      (question) =>
+        resultSubjectFilter === "All" ||
+        getResultSubject(question.subject) === resultSubjectFilter,
+    );
+  }, [result, resultSubjectFilter]);
+  const selectedResultQuestion =
+    resultQuestions.find((question) => question.questionId === selectedResultQuestionId) ??
+    resultQuestions[0] ??
+    null;
+  const selectedResultQuestionSource =
+    activePaper?.questions.find(
+      (question) => question.id === selectedResultQuestion?.questionId,
+    ) ?? null;
+  const recentAttempts = useMemo(
+    () => [...attempts].sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+    [attempts],
+  );
+
+  if (view === "attempt" && activePaper && currentQuestion) {
+    const answeredCount = activePaper.questions.filter(
+      (question) => answers[question.id] && !markedQuestions[question.id],
+    ).length;
+    const markedCount = activePaper.questions.filter(
+      (question) => markedQuestions[question.id],
+    ).length;
+    const unansweredCount = activePaper.questions.filter(
+      (question) =>
+        !answers[question.id] &&
+        !markedQuestions[question.id] &&
+        visitedQuestions[question.id],
+    ).length;
+    const notVisitedCount = activePaper.questions.filter(
+      (question) =>
+        !visitedQuestions[question.id] &&
+        !markedQuestions[question.id] &&
+        !answers[question.id],
+    ).length;
+    const examSubjects = (["Biology", "Physics", "Chemistry", "Other"] as const)
+      .filter((subject) =>
+        activePaper.questions.some(
+          (question) => getResultSubject(question.subject) === subject,
+        ),
+      );
+    const statusClass = answers[currentQuestion.id]
+      ? markedQuestions[currentQuestion.id]
+        ? "answered-marked"
+        : "answered"
+      : markedQuestions[currentQuestion.id]
+        ? "marked"
+        : "unanswered";
+
+    return (
+      <section
+        aria-label="CBT practice session"
+        className={`cbt-exam${isFullscreen ? " is-fullscreen" : ""}`}
+      >
+        <header className="cbt-exam-header">
+          <div className="cbt-exam-title">
+            <div>
+              <strong>{activePaper.title}</strong>
+              <span>
+                {activePaper.questions.length} Questions · {activePaper.durationMinutes} min
+              </span>
+            </div>
+          </div>
+          <div className={`cbt-countdown${remainingSeconds <= 300 ? " is-low" : ""}`}>
+            <Clock3 aria-hidden="true" size={18} />
+            <strong aria-live="off">{formatClock(remainingSeconds)}</strong>
+          </div>
+          <button
+            aria-expanded={showPalette}
+            className="cbt-header-palette-button"
+            onClick={() => setShowPalette((open) => !open)}
+            type="button"
+          >
+            <PanelRight size={16} />
+            Palette
+          </button>
+          <button
+            aria-label={isFullscreen ? "Exit full screen" : "Enter full screen"}
+            className="cbt-fullscreen-toggle"
+            onClick={() => setIsFullscreen((fullscreen) => !fullscreen)}
+            title={isFullscreen ? "Exit full screen" : "Enter full screen"}
+            type="button"
+          >
+            {isFullscreen ? <Minimize2 size={17} /> : <Maximize2 size={17} />}
+          </button>
+        </header>
+
+        <div className="cbt-exam-body">
+          <main className="cbt-question-panel">
+            <nav aria-label="Subject sections" className="cbt-subject-tabs">
+              {examSubjects.map((subject) => (
+                <button
+                  aria-pressed={activeSubject === subject}
+                  className={activeSubject === subject ? "is-active" : ""}
+                  key={subject}
+                  onClick={() => selectSubject(subject)}
+                  type="button"
+                >
+                  {subject}
+                </button>
+              ))}
+            </nav>
+            <div className="cbt-question-toolbar">
+              <div>
+                <h1>Question {currentQuestion.number}</h1>
+                <p>{currentQuestion.subject}</p>
+              </div>
+              <span className={`cbt-question-status is-${statusClass}`}>
+                {answers[currentQuestion.id]
+                  ? `Answered ${answers[currentQuestion.id]}`
+                  : markedQuestions[currentQuestion.id]
+                    ? "Marked for review"
+                    : visitedQuestions[currentQuestion.id]
+                      ? "Not answered"
+                      : "Not visited"}
+              </span>
+            </div>
+
+            <div className="cbt-question-image-scroller">
+              <div aria-label="Question image zoom controls" className="cbt-image-zoom-controls">
+                <button
+                  aria-label="Zoom out"
+                  disabled={questionImageZoom <= 1}
+                  onClick={() =>
+                    setQuestionImageZoom((scale) => Math.max(1, Number((scale - 0.1).toFixed(1))))
+                  }
+                  title="Zoom out"
+                  type="button"
+                >
+                  <Minus size={16} />
+                </button>
+                <span>{Math.round(questionImageZoom * 100)}%</span>
+                <button
+                  aria-label="Zoom in"
+                  disabled={questionImageZoom >= 1.6}
+                  onClick={() =>
+                    setQuestionImageZoom((scale) => Math.min(1.6, Number((scale + 0.1).toFixed(1))))
+                  }
+                  title="Zoom in"
+                  type="button"
+                >
+                  <Plus size={16} />
+                </button>
+                <button
+                  className="cbt-image-zoom-fit"
+                  disabled={questionImageZoom === 1}
+                  onClick={() => setQuestionImageZoom(1)}
+                  type="button"
+                >
+                  Fit
+                </button>
+              </div>
+              <BlobImage
+                alt={`Question ${currentQuestion.number}, including its original options and diagrams`}
+                blob={currentQuestion.image}
+                className="cbt-question-image"
+                imageScale={questionImageZoom}
+              />
+            </div>
+
+            <div aria-label="Choose an answer" className="cbt-answer-options">
+              {answerOptions.map((option) => (
+                <button
+                  aria-pressed={answers[currentQuestion.id] === option}
+                  className={`cbt-answer-option${answers[currentQuestion.id] === option ? " is-selected" : ""}`}
+                  key={option}
+                  onClick={() => chooseAnswer(option)}
+                  type="button"
+                >
+                  <span>{option}</span>
+                  <strong>Option {option}</strong>
+                  {answers[currentQuestion.id] === option && <Check aria-hidden="true" size={17} />}
+                </button>
+              ))}
+            </div>
+
+            <footer className="cbt-question-actions">
+              <button
+                className="cbt-next-button"
+                disabled={questionIndex === activePaper.questions.length - 1}
+                onClick={() => goToQuestion(questionIndex + 1)}
+                type="button"
+              >
+                Save &amp; Next
+                <ArrowRight size={17} />
+              </button>
+              <button
+                className={`cbt-secondary-button${markedQuestions[currentQuestion.id] ? " is-marked" : ""}`}
+                onClick={() => {
+                  toggleMarked();
+                  if (questionIndex < activePaper.questions.length - 1) {
+                    goToQuestion(questionIndex + 1);
+                  }
+                }}
+                type="button"
+              >
+                <Flag size={16} />
+                {markedQuestions[currentQuestion.id]
+                  ? questionIndex < activePaper.questions.length - 1
+                    ? "Unmark & Next"
+                    : "Unmark"
+                  : questionIndex < activePaper.questions.length - 1
+                    ? "Mark for Review & Next"
+                    : "Mark for Review"}
+              </button>
+              <button
+                className="cbt-secondary-button"
+                disabled={!answers[currentQuestion.id]}
+                onClick={clearAnswer}
+                type="button"
+              >
+                <RotateCcw size={15} />
+                Clear Response
+              </button>
+            </footer>
+          </main>
+
+          <aside
+            aria-label="Question palette"
+            className={`cbt-palette-sidebar${showPalette ? " is-open" : ""}`}
+          >
+            <div className="cbt-sidebar-heading">
+              <div>
+                <h2>Question palette</h2>
+                <p>{activeSubject}</p>
+              </div>
+              <button
+                aria-label="Close question palette"
+                className="cbt-palette-close"
+                onClick={() => setShowPalette(false)}
+                type="button"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div aria-label="Question status counts" className="cbt-palette-summary">
+              <div><i className="is-answered" /><span>Answered</span><strong>{answeredCount}</strong></div>
+              <div><i className="is-unanswered" /><span>Not Answered</span><strong>{unansweredCount}</strong></div>
+              <div><i className="is-marked" /><span>Marked</span><strong>{markedCount}</strong></div>
+              <div><i className="is-unvisited" /><span>Not Visited</span><strong>{notVisitedCount}</strong></div>
+            </div>
+            <div className="cbt-palette-grid">
+              {visibleQuestionIndexes.map((index) => {
+                const question = activePaper.questions[index];
+                const hasAnswer = Boolean(answers[question.id]);
+                const isMarked = Boolean(markedQuestions[question.id]);
+                const itemStatus = isMarked
+                  ? "marked"
+                  : hasAnswer
+                    ? "answered"
+                    : visitedQuestions[question.id]
+                      ? "unanswered"
+                      : "unvisited";
+                return (
+                  <button
+                    aria-current={questionIndex === index ? "step" : undefined}
+                    aria-label={`Question ${question.number}${hasAnswer ? `, answered ${answers[question.id]}` : ", unanswered"}${isMarked ? ", marked for review" : ""}`}
+                    className={`cbt-palette-number is-${itemStatus}${questionIndex === index ? " is-current" : ""}`}
+                    key={question.id}
+                    onClick={() => {
+                      goToQuestion(index);
+                      setShowPalette(false);
+                    }}
+                    type="button"
+                  >
+                    {question.number}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="cbt-palette-footer">
+              <button
+                className="cbt-submit-button"
+                onClick={() => setShowSubmitConfirmation(true)}
+                type="button"
+              >
+                Submit Test
+              </button>
+            </div>
+          </aside>
+        </div>
+
+        {showSubmitConfirmation && (
+          <div className="cbt-dialog-backdrop">
+            <section
+              aria-labelledby="cbt-submit-title"
+              aria-modal="true"
+              className="cbt-submit-dialog"
+              role="dialog"
+            >
+              <h2 id="cbt-submit-title">Submit this test?</h2>
+              <p>
+                You have answered {answeredCount} of {activePaper.questions.length}
+                questions and marked {markedCount} for review. Unanswered questions
+                will be counted as skipped.
+              </p>
+              <div>
+                <button
+                  className="cbt-secondary-button"
+                  onClick={() => setShowSubmitConfirmation(false)}
+                  type="button"
+                >
+                  Continue test
+                </button>
+                <button
+                  className="cbt-submit-button"
+                  onClick={() => {
+                    setShowSubmitConfirmation(false);
+                    void submitAttempt();
+                  }}
+                  type="button"
+                >
+                  Submit now
+                </button>
+              </div>
+            </section>
+          </div>
+        )}
+      </section>
+    );
+  }
+
+  if (view === "result" && result) {
+    const maxScore =
+      result.questionResults.length * result.marksPerCorrect;
+    const attemptedCount = result.correctCount + result.incorrectCount;
+    const accuracy =
+      attemptedCount > 0
+        ? Math.round((result.correctCount / attemptedCount) * 100)
+        : 0;
+
+    return (
+      <section aria-labelledby="cbt-result-title" className="cbt-result-page">
+        <div className="cbt-result-header">
+          <button
+            className="text-button"
+            onClick={() => setView("library")}
+            type="button"
+          >
+            <ArrowLeft size={16} />
+            Practice library
+          </button>
+          <div>
+            <p className="eyebrow">Test submitted</p>
+            <h1 id="cbt-result-title">{result.paperName}</h1>
+            <p>{formatAttemptDate(result.attemptedOn)} · Finished in {formatAttemptDuration(result.timeTakenSeconds)}</p>
+          </div>
+        </div>
+
+        {!resultSaved && (
+          <div className="cbt-save-warning" role="alert">
+            <span>Your attempt is shown here but hasn’t synced to your tracker yet.</span>
+            <button
+              className="outline-button"
+              disabled={isSaving}
+              onClick={() => void retrySavingAttempt()}
+              type="button"
+            >
+              <Save size={15} />
+              Retry save
+            </button>
+          </div>
+        )}
+
+        <div className="cbt-result-score">
+          <div>
+            <span>Your score</span>
+            <strong>{result.score}<small> / {maxScore}</small></strong>
+          </div>
+          <div className="cbt-result-score-note">
+            <span>{result.marksPerCorrect} for correct</span>
+            <span>−{result.negativeMarksPerWrong} for incorrect</span>
+            <span>0 for skipped</span>
+          </div>
+        </div>
+
+        <div aria-label="Attempt summary" className="cbt-result-stats">
+          <article className="is-correct"><span>Correct</span><strong>{result.correctCount}</strong></article>
+          <article className="is-incorrect"><span>Incorrect</span><strong>{result.incorrectCount}</strong></article>
+          <article><span>Skipped</span><strong>{result.skippedCount}</strong></article>
+          <article><span>Negative marks</span><strong>−{result.negativeMarks}</strong></article>
+          <article><span>Accuracy</span><strong>{accuracy}%</strong></article>
+          <article><span>Total time</span><strong>{formatAttemptDuration(result.timeTakenSeconds)}</strong></article>
+        </div>
+
+        <section className="cbt-subject-results">
+          <div className="cbt-result-section-heading">
+            <h2>Subject breakdown</h2>
+            <p>Biology combines Botany and Zoology.</p>
+          </div>
+          <div className="cbt-subject-result-grid">
+            {subjectStats.map((stats) => (
+              <article
+                className={`cbt-subject-result-card is-${stats.subject.toLowerCase()}`}
+                key={stats.subject}
+              >
+                <div className="cbt-subject-result-card-heading">
+                  <h3>{stats.subject}</h3>
+                  <span>{stats.total} questions</span>
+                </div>
+                <div className="cbt-subject-result-score">
+                  <strong>{stats.score}</strong>
+                  <span>/ {stats.maxScore} marks</span>
+                  <small>{stats.accuracy}% accuracy</small>
+                </div>
+                <div className="cbt-subject-result-metrics">
+                  <span><strong>{stats.correct}</strong> correct</span>
+                  <span><strong>{stats.incorrect}</strong> incorrect</span>
+                  <span><strong>{stats.skipped}</strong> skipped</span>
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+
+        <section aria-label="Question review" className="cbt-question-review">
+          <div className="cbt-result-section-heading">
+            <div>
+              <h2>Review questions</h2>
+              <p>Select a number to see your answer, the key, and time taken.</p>
+            </div>
+            <span className="cbt-review-count">{result.questionResults.length} questions</span>
+          </div>
+          <div aria-label="Filter questions by subject" className="cbt-result-subject-filters">
+            {resultSubjectFilters.map((subject) => {
+              const count =
+                subject === "All"
+                  ? result.questionResults.length
+                  : result.questionResults.filter(
+                      (item) => getResultSubject(item.subject) === subject,
+                    ).length;
+              return (
+                <button
+                  aria-pressed={resultSubjectFilter === subject}
+                  className={resultSubjectFilter === subject ? "is-active" : ""}
+                  disabled={count === 0}
+                  key={subject}
+                  onClick={() => {
+                    setResultSubjectFilter(subject);
+                    setSelectedResultQuestionId(null);
+                  }}
+                  type="button"
+                >
+                  {subject} <span>{count}</span>
+                </button>
+              );
+            })}
+          </div>
+          <div className="cbt-question-review-layout">
+            <div aria-label="Choose a question" className="cbt-result-question-picker">
+              {resultQuestions.map((item) => {
+                const status = getQuestionResultStatus(item);
+                return (
+                  <button
+                    aria-label={`Question ${item.questionNumber}, ${status}`}
+                    aria-pressed={selectedResultQuestion?.questionId === item.questionId}
+                    className={`is-${status}${selectedResultQuestion?.questionId === item.questionId ? " is-selected" : ""}`}
+                    key={item.questionId}
+                    onClick={() => setSelectedResultQuestionId(item.questionId)}
+                    type="button"
+                  >
+                    {item.questionNumber}
+                  </button>
+                );
+              })}
+            </div>
+            {selectedResultQuestion && (
+              <article className="cbt-selected-question-review">
+                <div className="cbt-selected-question-heading">
+                  <div>
+                    <span className={`cbt-review-result is-${getQuestionResultStatus(selectedResultQuestion)}`}>
+                      {getQuestionResultStatus(selectedResultQuestion)}
+                    </span>
+                    <h3>
+                      Question {selectedResultQuestion.questionNumber}
+                      <span>{getResultSubject(selectedResultQuestion.subject)}</span>
+                    </h3>
+                  </div>
+                  <span className="cbt-question-time">
+                    <Clock3 size={14} />
+                    {formatAttemptDuration(selectedResultQuestion.timeSpentSeconds)}
+                  </span>
+                </div>
+                <div className="cbt-selected-question-answers">
+                  <div>
+                    <span>Your answer</span>
+                    <strong>{selectedResultQuestion.selectedAnswer ?? "Skipped"}</strong>
+                  </div>
+                  <div>
+                    <span>Answer key</span>
+                    <strong>{selectedResultQuestion.correctAnswer}</strong>
+                  </div>
+                </div>
+                {selectedResultQuestionSource ? (
+                  <details className="cbt-result-question-image">
+                    <summary>View original question image</summary>
+                    <BlobImage
+                      alt={`Question ${selectedResultQuestion.questionNumber} original image`}
+                      blob={selectedResultQuestionSource.image}
+                      className="cbt-review-image"
+                    />
+                  </details>
+                ) : (
+                  <p className="cbt-question-image-unavailable">
+                    Original question image is not saved in this browser.
+                  </p>
+                )}
+              </article>
+            )}
+          </div>
+        </section>
+      </section>
+    );
+  }
+
+  if (view === "review") {
+    const pageCount = Math.ceil(visibleReviewQuestions.filtered.length / 20);
+    const answerSignature = getAnswerSignature(questions);
+    const isAnswerKeyVerified =
+      verificationResult?.verified === true &&
+      verificationResult.answerSignature === answerSignature;
+    const systemAnswerCount = questions.filter(
+      (question) => question.correctAnswer !== null,
+    ).length;
+    const systemProgressPercent =
+      questions.length > 0
+        ? Math.round((systemAnswerCount / questions.length) * 100)
+        : 0;
+    return (
+      <section aria-labelledby="cbt-review-title" className="cbt-import-page">
+        <div className="cbt-import-heading">
+          <button
+            className="text-button"
+            onClick={() => setView("import")}
+            type="button"
+          >
+            <ArrowLeft size={16} />
+            Back to PDFs
+          </button>
+          <div>
+            <p className="eyebrow">Review extraction</p>
+            <h2 id="cbt-review-title">{questions.length} questions detected</h2>
+            <p>
+              Check the image crops, subjects, and answer-key matches before
+              saving. The question itself stays as an image.
+            </p>
+          </div>
+          <button
+            className="primary-button"
+            disabled={isSaving || unmatchedCount > 0 || !isAnswerKeyVerified}
+            onClick={() => void savePaper()}
+            type="button"
+          >
+            <Save size={16} />
+            Save practice paper
+          </button>
+        </div>
+
+        {error && <div className="alert" role="alert">{error}</div>}
+        {unmatchedCount > 0 && (
+          <div className="cbt-review-warning" role="status">
+            {unmatchedCount} answer{unmatchedCount === 1 ? "" : "s"} need matching.
+            Select an answer for each unmatched question, or filter to fix them.
+          </div>
+        )}
+        <section
+          aria-labelledby="cbt-answer-verification-title"
+          className="cbt-answer-verification"
+        >
+          <div className="cbt-answer-verification-heading">
+            <div>
+              <p className="eyebrow">Answer-key check</p>
+              <h3 id="cbt-answer-verification-title">System parser</h3>
+              <p>
+                Check that every detected question has one readable answer.
+                Review the extracted answers before saving.
+              </p>
+            </div>
+            <span
+              className={`cbt-verification-badge${isAnswerKeyVerified ? " is-verified" : ""}`}
+              role="status"
+            >
+              {isVerifyingAnswerKey
+                ? "Checking answers"
+                : isAnswerKeyVerified
+                  ? "Check passed"
+                  : verificationResult
+                    ? "Review required"
+                    : "Not checked"}
+            </span>
+          </div>
+          <div aria-label="Answer-key parser progress" className="cbt-verification-progress-grid">
+            <article
+              className={`cbt-verification-progress-card${isAnswerKeyVerified ? " is-complete" : isVerifyingAnswerKey ? " is-active" : ""}`}
+            >
+              <div className="cbt-verification-progress-heading">
+                <div>
+                  <h4>Detected answers</h4>
+                  <p>Extracted from the answer-key PDF</p>
+                </div>
+                <strong>{systemProgressPercent}%</strong>
+              </div>
+              <div
+                aria-label={`System parser found ${systemProgressPercent}% of answers`}
+                aria-valuemax={100}
+                aria-valuemin={0}
+                aria-valuenow={systemProgressPercent}
+                className="cbt-verification-progress-track"
+                role="progressbar"
+              >
+                <span style={{ width: `${systemProgressPercent}%` }} />
+              </div>
+              <small>{systemAnswerCount} of {questions.length} answers detected</small>
+            </article>
+          </div>
+          <div className="cbt-verification-actions">
+            <button
+              className="secondary-button"
+              disabled={isVerifyingAnswerKey}
+              onClick={() => void verifyAnswerKey()}
+              type="button"
+            >
+              {isVerifyingAnswerKey ? "Checking…" : "Check extracted answers"}
+            </button>
+            {isVerifyingAnswerKey && <span aria-live="polite">Checking answer coverage…</span>}
+          </div>
+          {verificationError && (
+            <div className="alert" role="alert">{verificationError}</div>
+          )}
+          {verificationResult && (
+            <div className="cbt-verification-result">
+              <p
+                className={
+                  isAnswerKeyVerified
+                    ? "cbt-verification-summary is-verified"
+                    : "cbt-verification-summary is-blocked"
+                }
+                role={isAnswerKeyVerified ? "status" : "alert"}
+              >
+                {isAnswerKeyVerified
+                  ? `The system detected one readable answer for all ${verificationResult.matchedCount} questions. Review the answers above before saving.`
+                  : `${verificationResult.matchedCount} of ${verificationResult.expectedCount} answers were detected. Fix missing or duplicate answers before saving.`}
+              </p>
+              {verificationResult.unexpectedQuestionNumbers.length > 0 && (
+                <p className="cbt-verification-extra">
+                  Unexpected question numbers:{" "}
+                  {verificationResult.unexpectedQuestionNumbers.join(", ")}.
+                </p>
+              )}
+              <details open={!isAnswerKeyVerified}>
+                <summary>View detected answers</summary>
+                <div className="cbt-verification-table-wrap">
+                  <table className="cbt-verification-table">
+                    <thead>
+                      <tr>
+                        <th>Question</th>
+                        <th>Answer</th>
+                        <th>Result</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {verificationResult.rows.map((row) => (
+                        <tr className={`is-${row.status}`} key={row.questionNumber}>
+                          <th scope="row">{row.questionNumber}</th>
+                          <td>{row.answer ?? "—"}</td>
+                          <td>{getVerificationStatusLabel(row.status)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </details>
+            </div>
+          )}
+        </section>
+        <p className="cbt-review-help">
+          Numeric answer keys map 1–4 to A–D. If the PDF has no subject headings,
+          standard NEET ranges are used; check and adjust subject labels below.
+        </p>
+
+        <div className="cbt-review-controls">
+          <label className="field">
+            Paper name
+            <input
+              maxLength={120}
+              onChange={(event) => setPaperTitle(event.target.value)}
+              required
+              value={paperTitle}
+            />
+          </label>
+          <label className="field">
+            Test duration (minutes)
+            <input
+              max={180}
+              min={1}
+              onChange={(event) => setDurationDraft(event.target.value)}
+              required
+              type="number"
+              value={durationDraft}
+            />
+          </label>
+          <label className="field">
+            Marks per correct answer
+            <input
+              max={10}
+              min={0}
+              onChange={(event) => setMarksDraft(event.target.value)}
+              required
+              type="number"
+              value={marksDraft}
+            />
+          </label>
+          <label className="field">
+            Negative marks per wrong answer
+            <input
+              max={10}
+              min={0}
+              onChange={(event) => setNegativeDraft(event.target.value)}
+              required
+              type="number"
+              value={negativeDraft}
+            />
+          </label>
+        </div>
+
+        <div className="cbt-question-review-toolbar">
+          <div>
+            <strong>{visibleReviewQuestions.filtered.length}</strong> questions
+            {reviewFilter === "unmatched" ? " · answer missing" : ""}
+          </div>
+          <div className="cbt-review-filters">
+            <button
+              className={reviewFilter === "all" ? "is-active" : ""}
+              onClick={() => {
+                setReviewFilter("all");
+                setReviewPage(0);
+              }}
+              type="button"
+            >
+              All
+            </button>
+            <button
+              className={reviewFilter === "unmatched" ? "is-active" : ""}
+              onClick={() => {
+                setReviewFilter("unmatched");
+                setReviewPage(0);
+              }}
+              type="button"
+            >
+              Needs answer ({unmatchedCount})
+            </button>
+          </div>
+        </div>
+
+        <div className="cbt-import-review-list">
+          {visibleReviewQuestions.pageQuestions.map((question) => (
+            <article className="cbt-import-question" key={question.id}>
+              <BlobImage
+                alt={`Question ${question.number} preview image`}
+                blob={question.image}
+                className="cbt-import-question-image"
+              />
+              <div className="cbt-import-question-number">
+                Question {question.number}
+                {question.correctAnswer ? (
+                  <span className="cbt-answer-found">Key: {question.correctAnswer}</span>
+                ) : (
+                  <span className="cbt-answer-missing">Key not detected</span>
+                )}
+              </div>
+              <label>
+                Subject
+                <select
+                  onChange={(event) => {
+                    const subject = subjectNames.find(
+                      (item) => item === event.target.value,
+                    );
+                    if (subject) {
+                      updateQuestion(question.id, { subject });
+                    }
+                  }}
+                  value={question.subject}
+                >
+                  {subjectNames.map((subject) => (
+                    <option key={subject} value={subject}>{subject}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Answer
+                <select
+                  onChange={(event) =>
+                    updateQuestion(question.id, {
+                      correctAnswer:
+                        answerOptions.find((option) => option === event.target.value) ??
+                        null,
+                    })
+                  }
+                  value={question.correctAnswer ?? ""}
+                >
+                  <option value="">Select</option>
+                  {answerOptions.map((answer) => (
+                    <option key={answer} value={answer}>{answer}</option>
+                  ))}
+                </select>
+              </label>
+            </article>
+          ))}
+        </div>
+
+        {pageCount > 1 && (
+          <div className="cbt-review-pagination">
+            <button
+              className="outline-button"
+              disabled={reviewPage === 0}
+              onClick={() => setReviewPage((page) => Math.max(0, page - 1))}
+              type="button"
+            >
+              <ArrowLeft size={15} />
+              Previous 20
+            </button>
+            <span>Page {reviewPage + 1} of {pageCount}</span>
+            <button
+              className="outline-button"
+              disabled={reviewPage + 1 >= pageCount}
+              onClick={() =>
+                setReviewPage((page) => Math.min(pageCount - 1, page + 1))
+              }
+              type="button"
+            >
+              Next 20
+              <ArrowRight size={15} />
+            </button>
+          </div>
+        )}
+      </section>
+    );
+  }
+
+  return (
+    <section aria-labelledby="cbt-library-title" className="cbt-library">
+      <header className="cbt-library-hero">
+        <div className="cbt-library-hero-copy">
+          <p className="eyebrow">Computer-based practice</p>
+          <h2 id="cbt-library-title">Practice CBT</h2>
+          <p>
+            Turn your question and answer-key PDFs into a timed, desktop-first
+            NEET practice test.
+          </p>
+          <div className="cbt-library-hero-meta">
+            <span><FileText size={14} /> {papers.length} saved papers</span>
+            <span><Check size={14} /> {recentAttempts.length} attempts</span>
+          </div>
+        </div>
+        <button
+          className="primary-button"
+          onClick={() => {
+            setError("");
+            setView("import");
+          }}
+          type="button"
+        >
+          <Plus size={16} />
+          Create a practice paper
+        </button>
+      </header>
+
+      {libraryError && <div className="alert" role="alert">{libraryError}</div>}
+      {error && <div className="alert" role="alert">{error}</div>}
+
+      <div className="cbt-library-note">
+        <FileText aria-hidden="true" size={18} />
+        <p>
+          Your PDFs stay in this browser. Only submitted attempt results sync
+          to your tracker.
+        </p>
+      </div>
+
+      <section aria-label="Practice papers" className="cbt-paper-library-section">
+        <div className="cbt-library-section-heading">
+          <div>
+            <h3>Your practice papers</h3>
+            <p>Only papers with a complete system answer-key check can be started.</p>
+          </div>
+          <span>{papers.length} {papers.length === 1 ? "paper" : "papers"}</span>
+        </div>
+        {papers.length > 0 ? (
+          <div className="cbt-paper-library">
+            {papers.map((paper) => {
+              const paperAttempts = attempts.filter(
+                (attempt) => attempt.paperId === paper.id,
+              );
+              const hasVerifiedKey = paper.answerKeyVerification?.verified === true;
+              return (
+                <article className="cbt-paper-card" key={paper.id}>
+                  <div className="cbt-paper-card-icon"><FileText size={20} /></div>
+                  <div className="cbt-paper-card-copy">
+                    <h3>{paper.title}</h3>
+                    <p>
+                      {paper.questions.length} questions · {paper.durationMinutes} min
+                      {" · "}{paperAttempts.length} {paperAttempts.length === 1 ? "attempt" : "attempts"}
+                    </p>
+                    <p
+                      className={
+                        hasVerifiedKey
+                          ? "cbt-paper-verified"
+                          : "cbt-paper-unverified"
+                      }
+                    >
+                      {hasVerifiedKey
+                        ? "System answer-key check passed"
+                        : "Re-import required · answer key not checked"}
+                    </p>
+                  </div>
+                  <button
+                    aria-label={`Start ${paper.title}`}
+                    className="primary-button"
+                    disabled={!hasVerifiedKey}
+                    onClick={() => startPaper(paper)}
+                    type="button"
+                  >
+                    {hasVerifiedKey ? "Start test" : "Not verified"}
+                  </button>
+                  <button
+                    aria-label={`Remove ${paper.title} from this browser`}
+                    className="cbt-remove-paper"
+                    onClick={() => void removePaper(paper.id)}
+                    type="button"
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                </article>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="cbt-library-empty">
+            <span><BookOpen size={22} /></span>
+            <div>
+              <h3>Build your first practice paper</h3>
+              <p>
+                Import question and answer-key PDFs, remove any solution pages,
+                then verify the key before starting.
+              </p>
+            </div>
+            <button
+              className="outline-button"
+              onClick={() => setView("import")}
+              type="button"
+            >
+              Import first paper
+              <ArrowRight size={15} />
+            </button>
+          </div>
+        )}
+      </section>
+
+      {recentAttempts.length > 0 && (
+        <section aria-label="Recent CBT attempts" className="cbt-attempt-archive">
+          <div className="cbt-attempt-archive-heading">
+            <div>
+              <h3>Recent attempts</h3>
+              <p>Your submitted tests, newest first</p>
+            </div>
+            <span>Saved to your tracker</span>
+          </div>
+          <div className="cbt-attempt-card-grid">
+            {recentAttempts.slice(0, 20).map((attempt) => (
+              <button
+                aria-label={`View ${attempt.paperName} result, ${attempt.score} marks`}
+                className="cbt-attempt-card"
+                key={attempt.id}
+                onClick={() => openPastAttempt(attempt)}
+                type="button"
+              >
+                <span className="cbt-attempt-card-heading">
+                  <span>
+                    <small>{formatAttemptDate(attempt.attemptedOn)}</small>
+                    <strong>{attempt.paperName}</strong>
+                  </span>
+                  <span className="cbt-attempt-card-score">
+                    {attempt.score}
+                    <small>/{attempt.questionResults.length * attempt.marksPerCorrect}</small>
+                  </span>
+                </span>
+                <span className="cbt-attempt-card-stats">
+                  <span><strong>{attempt.correctCount}</strong> correct</span>
+                  <span><strong>{attempt.incorrectCount}</strong> incorrect</span>
+                  <span><strong>{attempt.skippedCount}</strong> skipped</span>
+                </span>
+                <span className="cbt-attempt-card-footer">
+                  <span>Finished in {formatAttemptDuration(attempt.timeTakenSeconds)}</span>
+                  <span>View result <ArrowRight size={14} /></span>
+                </span>
+              </button>
+            ))}
+          </div>
+          <p>Question images are available when the paper is saved in this browser.</p>
+        </section>
+      )}
+
+      {view === "import" && (
+        <div className="cbt-import-overlay">
+          <section aria-labelledby="cbt-import-title" className="cbt-import-dialog">
+            <header className="cbt-import-dialog-header">
+              <div>
+                <p className="eyebrow">Prepare a practice paper</p>
+                <h2 id="cbt-import-title">Import PDFs</h2>
+                <p>
+                  Choose question pages and answer-key pages. Excluded pages
+                  are ignored; your original PDFs remain unchanged.
+                </p>
+              </div>
+              <button
+                aria-label="Close PDF import"
+                className="cbt-import-close"
+                onClick={() => {
+                  setError("");
+                  setView("library");
+                }}
+                type="button"
+              >
+                <X size={19} />
+              </button>
+            </header>
+
+            {error && <div className="alert" role="alert">{error}</div>}
+
+            <div className="cbt-upload-grid">
+              <label className="cbt-upload-box">
+                <input
+                  accept="application/pdf,.pdf"
+                  onChange={(event) => void handlePdfChange("questions", event)}
+                  type="file"
+                />
+                <FileText size={20} />
+                <strong>Question paper PDF</strong>
+                <span>{questionUpload.file?.name ?? "Choose a PDF file"}</span>
+                {questionUpload.loading && <small>{questionUpload.progress}</small>}
+              </label>
+              <label className="cbt-upload-box">
+                <input
+                  accept="application/pdf,.pdf"
+                  onChange={(event) => void handlePdfChange("answerKey", event)}
+                  type="file"
+                />
+                <FileText size={20} />
+                <strong>Answer key PDF</strong>
+                <span>{answerUpload.file?.name ?? "Choose a PDF file"}</span>
+                {answerUpload.loading && <small>{answerUpload.progress}</small>}
+              </label>
+            </div>
+
+            {(questionUpload.pages.length > 0 || answerUpload.pages.length > 0) && (
+              <div className="cbt-page-manager">
+                <PageSelection
+                  kind="questions"
+                  onSelectAll={selectAllPages}
+                  onToggle={togglePage}
+                  title="Question paper pages"
+                  upload={questionUpload}
+                />
+                <PageSelection
+                  kind="answerKey"
+                  onSelectAll={selectAllPages}
+                  onToggle={togglePage}
+                  title="Answer-key pages"
+                  upload={answerUpload}
+                />
+              </div>
+            )}
+            {(questionUpload.pages.length > 0 || answerUpload.pages.length > 0) && (
+              <p className="cbt-page-selection-help">
+                Exclude cover/instruction and OMR pages from the question PDF.
+                Keep answer-key pages and remove worked-solution pages.
+              </p>
+            )}
+
+            {isProcessing && (
+              <div aria-live="polite" className="cbt-processing-status" role="status">
+                <span className="cbt-processing-spinner" />
+                {progress || "Reading PDFs and rendering question images…"}
+              </div>
+            )}
+
+            <footer className="cbt-import-actions">
+              <span>Text extraction only locates question regions; question content remains an image.</span>
+              <button
+                className="primary-button"
+                disabled={
+                  isProcessing ||
+                  questionUpload.loading ||
+                  answerUpload.loading ||
+                  !questionUpload.file ||
+                  !answerUpload.file
+                }
+                onClick={() => void processSelectedPages()}
+                type="button"
+              >
+                <RotateCcw size={15} />
+                Extract questions
+              </button>
+            </footer>
+          </section>
+        </div>
+      )}
+
+    </section>
+  );
+}
