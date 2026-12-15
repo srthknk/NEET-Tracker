@@ -428,6 +428,7 @@ export async function updateTracker(
       });
       break;
     }
+
   }
 
   return getTracker();
