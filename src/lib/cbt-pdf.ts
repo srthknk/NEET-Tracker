@@ -27,8 +27,12 @@ type TextLine = {
   text: string;
 };
 
-type QuestionMarker = TextLine & {
+type DetectedQuestionMarker = TextLine & {
   number: number;
+  isLabelled: boolean;
+};
+
+type QuestionMarker = DetectedQuestionMarker & {
   subject: PracticeSubject;
 };
 
@@ -40,7 +44,7 @@ type Column = {
 
 type PageText = {
   lines: TextLine[];
-  questionMarkers: Array<TextLine & { number: number }>;
+  questionMarkers: DetectedQuestionMarker[];
 };
 
 const MAX_PDF_SIZE = 60 * 1024 * 1024;
@@ -164,19 +168,7 @@ async function getPageText(
     });
   }
   items.sort((a, b) => a.y - b.y || a.x - b.x);
-  const questionMarkers = items.flatMap((item) => {
-    const match = item.text.trim().match(/^(\d{1,3})\s*[.)]$/);
-    const number = match ? Number(match[1]) : null;
-    return number !== null && number >= 1 && number <= 300
-      ? [{
-          x: item.x,
-          y: item.y,
-          height: item.height,
-          text: item.text,
-          number,
-        }]
-      : [];
-  });
+  const questionMarkers = parseQuestionMarkers(items, pageWidth);
 
   const rows: PositionedText[][] = [];
   for (const item of items) {
@@ -223,6 +215,65 @@ async function getPageText(
     lines: lines.sort((a, b) => a.y - b.y || a.x - b.x),
     questionMarkers,
   };
+}
+
+export function parseQuestionMarkers(
+  items: PositionedText[],
+  pageWidth: number,
+): DetectedQuestionMarker[] {
+  const questionMarkers: DetectedQuestionMarker[] = [];
+  for (let index = 0; index < items.length; index += 1) {
+    const item = items[index];
+    let number = parseQuestionMarker(item.text);
+    let markerText = item.text;
+    let markerHeight = item.height;
+    let isLabelled = /^Q\s*\d{1,3}\s*[.)]?$/i.test(item.text.trim());
+
+    if (number === null && /^Q\.?$/i.test(item.text.trim())) {
+      const next = items[index + 1];
+      const nextNumber = next?.text.trim().match(/^(\d{1,3})[.)]?$/);
+      const parsedNextNumber = nextNumber
+        ? parseQuestionMarker(`Q${nextNumber[1]}`)
+        : null;
+      if (
+        next &&
+        parsedNextNumber !== null &&
+        Math.abs(next.y - item.y) <=
+          Math.max(2.5, Math.min(5, item.height * 0.4)) &&
+        next.x - (item.x + item.width) <= Math.max(8, pageWidth * 0.025)
+      ) {
+        number = parsedNextNumber;
+        markerText = `${item.text} ${next.text}`;
+        markerHeight = Math.max(item.height, next.height);
+        isLabelled = true;
+        index += 1;
+      }
+    }
+
+    if (number !== null) {
+      questionMarkers.push({
+        x: item.x,
+        y: item.y,
+        height: markerHeight,
+        text: markerText,
+        number,
+        isLabelled,
+      });
+    }
+  }
+  return questionMarkers;
+}
+
+export function parseQuestionMarker(text: string): number | null {
+  const trimmed = text.trim();
+  const match =
+    trimmed.match(/^Q\s*(\d{1,3})\s*[.)]?$/i) ??
+    trimmed.match(/^(\d{1,3})\s*[.)]$/);
+  if (!match) {
+    return null;
+  }
+  const number = Number(match[1]);
+  return number >= 1 && number <= 300 ? number : null;
 }
 
 function getSubjectHeading(text: string): PracticeSubject | null {
@@ -295,10 +346,10 @@ function getColumns(markers: QuestionMarker[], pageWidth: number): Column[] {
   ];
 }
 
-function parseAnswers(text: string) {
+export function parseAnswerKeyText(text: string) {
   const answers: Array<{ number: number; answer: PracticeAnswer }> = [];
   const pattern =
-    /(?:^|\s)(?:Q(?:UESTION)?\.?\s*)?(\d{1,3})\s*[.):\]-]\s*[\[(]?\s*([A-D1-4])\s*[\])]?/gi;
+    /(?:^|[^\w])(?:Q(?:UESTION)?\.?\s*)?(\d{1,3})(?:\s*[.):\]-]\s*|\s+|\s*(?=\())\(?\s*([A-D1-4])\s*\)?(?=$|[^\w])/gi;
   for (const match of text.matchAll(pattern)) {
     const number = Number(match[1]);
     if (number < 1 || number > 300) {
@@ -314,6 +365,16 @@ function parseAnswers(text: string) {
     }
   }
   return answers;
+}
+
+function isAnswerSolutionsHeading(text: string) {
+  const normalized = text.replace(/\s+/g, " ").trim();
+  return (
+    normalized.length <= 40 &&
+    /^(?:(?:HINTS?|TEXT)\s*(?:&|AND)\s*)?SOLUTIONS?(?:\s*(?:&|AND)\s*HINTS?)?$/i.test(
+      normalized,
+    )
+  );
 }
 
 export async function buildQuestionImages(
@@ -337,12 +398,20 @@ export async function buildQuestionImages(
 
   try {
     const answerKey = new Map<number, PracticeAnswer>();
+    let answerSectionEnded = false;
     for (const pageNumber of [...answerPageNumbers].sort((a, b) => a - b)) {
+      if (answerSectionEnded) {
+        break;
+      }
       const page = await answerPdf.getPage(pageNumber);
       const viewport = page.getViewport({ scale: 1 });
       const { lines } = await getPageText(page, viewport.width);
       for (const line of lines) {
-        for (const { number, answer } of parseAnswers(line.text)) {
+        if (isAnswerSolutionsHeading(line.text)) {
+          answerSectionEnded = true;
+          break;
+        }
+        for (const { number, answer } of parseAnswerKeyText(line.text)) {
           if (!answerKey.has(number)) {
             answerKey.set(number, answer);
           }
@@ -355,6 +424,18 @@ export async function buildQuestionImages(
     const questions: ExtractedPracticeQuestion[] = [];
     let currentSubject: PracticeSubject = "Other";
     const selectedPages = [...questionPageNumbers].sort((a, b) => a - b);
+    let hasLabelledQuestions = false;
+
+    for (const pageNumber of selectedPages) {
+      const page = await questionPdf.getPage(pageNumber);
+      const viewport = page.getViewport({ scale: 1 });
+      const { questionMarkers } = await getPageText(page, viewport.width);
+      page.cleanup();
+      if (questionMarkers.some((marker) => marker.isLabelled)) {
+        hasLabelledQuestions = true;
+        break;
+      }
+    }
 
     for (let pageIndex = 0; pageIndex < selectedPages.length; pageIndex += 1) {
       const pageNumber = selectedPages[pageIndex];
@@ -367,7 +448,7 @@ export async function buildQuestionImages(
       const pageMarkers: QuestionMarker[] = [];
       const pageEvents: Array<
         | { type: "heading"; x: number; y: number; subject: PracticeSubject }
-        | { type: "question"; marker: TextLine & { number: number } }
+        | { type: "question"; marker: DetectedQuestionMarker }
       > = [];
 
       for (const line of lines) {
@@ -377,7 +458,10 @@ export async function buildQuestionImages(
         }
       }
 
-      for (const marker of questionMarkers) {
+      const selectedMarkers = hasLabelledQuestions
+        ? questionMarkers.filter((marker) => marker.isLabelled)
+        : questionMarkers;
+      for (const marker of selectedMarkers) {
         pageEvents.push({ type: "question", marker });
       }
 

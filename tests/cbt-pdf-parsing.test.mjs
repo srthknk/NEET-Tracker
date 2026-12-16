@@ -1,0 +1,50 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  parseAnswerKeyText,
+  parseQuestionMarker,
+  parseQuestionMarkers,
+} from "../src/lib/cbt-pdf.ts";
+
+test("recognizes question labels used in the uploaded booklet", () => {
+  assert.equal(parseQuestionMarker("Q1"), 1);
+  assert.equal(parseQuestionMarker("Q 180"), 180);
+  assert.equal(parseQuestionMarker("Q12."), 12);
+  assert.equal(parseQuestionMarker("12)"), 12);
+  assert.equal(parseQuestionMarker("301."), null);
+});
+
+test("combines a question label split across adjacent PDF text items", () => {
+  const markers = parseQuestionMarkers(
+    [
+      { x: 20, y: 100, width: 7, height: 10, text: "Q" },
+      { x: 28, y: 100, width: 8, height: 10, text: "12" },
+      { x: 20, y: 80, width: 10, height: 10, text: "13." },
+    ],
+    612,
+  );
+
+  assert.deepEqual(
+    markers.map(({ number, isLabelled }) => ({ number, isLabelled })),
+    [
+      { number: 12, isLabelled: true },
+      { number: 13, isLabelled: false },
+    ],
+  );
+});
+
+test("reads parenthesized numeric answers from Q-labelled answer keys", () => {
+  assert.deepEqual(
+    parseAnswerKeyText("Q1 (1)   Q2 (3)   Q180 (4)"),
+    [
+      { number: 1, answer: "A" },
+      { number: 2, answer: "C" },
+      { number: 180, answer: "D" },
+    ],
+  );
+  assert.deepEqual(parseAnswerKeyText("1. A   2) D   Q3: B"), [
+    { number: 1, answer: "A" },
+    { number: 2, answer: "D" },
+    { number: 3, answer: "B" },
+  ]);
+});
