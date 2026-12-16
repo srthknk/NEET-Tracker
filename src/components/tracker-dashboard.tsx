@@ -24,6 +24,7 @@ import {
   Save,
   Target,
 } from "lucide-react";
+import Link from "next/link";
 import {
   useCallback,
   useEffect,
@@ -33,7 +34,6 @@ import {
 } from "react";
 import { useRouter } from "next/navigation";
 import { DailySchedule } from "@/components/daily-schedule";
-import { CbtPractice } from "@/components/cbt-practice";
 import { TestTracker } from "@/components/test-tracker";
 import type {
   BufferDay,
@@ -134,7 +134,7 @@ export function TrackerDashboard({ displayName }: { displayName: string }) {
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState("");
-  const [activeTab, setActiveTab] = useState<"study" | "tests" | "cbt">("study");
+  const [activeTab, setActiveTab] = useState<"study" | "tests">("study");
   const [openChapterId, setOpenChapterId] = useState("chapter-01");
   const [editingChapterId, setEditingChapterId] = useState<string | null>(null);
   const [chapterNameDraft, setChapterNameDraft] = useState("");
@@ -452,44 +452,42 @@ export function TrackerDashboard({ displayName }: { displayName: string }) {
           </button>
         </section>
 
-        <div aria-label="Tracker sections" className="dashboard-tabs" role="tablist">
-          <button
-            aria-controls="study-tab-panel"
-            aria-selected={activeTab === "study"}
-            className={`dashboard-tab${activeTab === "study" ? " is-active" : ""}`}
-            id="study-tab"
-            onClick={() => setActiveTab("study")}
-            role="tab"
-            type="button"
+        <nav aria-label="Tracker sections" className="dashboard-tabs">
+          <div
+            aria-label="Tracker data views"
+            className="dashboard-tab-list"
+            role="tablist"
           >
-            <BookOpenCheck aria-hidden="true" size={17} />
-            Study plan
-          </button>
-          <button
-            aria-controls="tests-tab-panel"
-            aria-selected={activeTab === "tests"}
-            className={`dashboard-tab${activeTab === "tests" ? " is-active" : ""}`}
-            id="tests-tab"
-            onClick={() => setActiveTab("tests")}
-            role="tab"
-            type="button"
-          >
-            <ClipboardCheck aria-hidden="true" size={17} />
-            Tests
-          </button>
-          <button
-            aria-controls="cbt-tab-panel"
-            aria-selected={activeTab === "cbt"}
-            className={`dashboard-tab${activeTab === "cbt" ? " is-active" : ""}`}
-            id="cbt-tab"
-            onClick={() => setActiveTab("cbt")}
-            role="tab"
-            type="button"
-          >
+            <button
+              aria-controls="study-tab-panel"
+              aria-selected={activeTab === "study"}
+              className={`dashboard-tab${activeTab === "study" ? " is-active" : ""}`}
+              id="study-tab"
+              onClick={() => setActiveTab("study")}
+              role="tab"
+              type="button"
+            >
+              <BookOpenCheck aria-hidden="true" size={17} />
+              Study plan
+            </button>
+            <button
+              aria-controls="tests-tab-panel"
+              aria-selected={activeTab === "tests"}
+              className={`dashboard-tab${activeTab === "tests" ? " is-active" : ""}`}
+              id="tests-tab"
+              onClick={() => setActiveTab("tests")}
+              role="tab"
+              type="button"
+            >
+              <ClipboardCheck aria-hidden="true" size={17} />
+              Tests
+            </button>
+          </div>
+          <Link className="dashboard-tab" href="/practicecbt">
             <Monitor aria-hidden="true" size={17} />
             Practice CBT
-          </button>
-        </div>
+          </Link>
+        </nav>
 
         {error && <div className="alert" role="alert">{error}</div>}
         {isSaving && (
@@ -1115,20 +1113,6 @@ export function TrackerDashboard({ displayName }: { displayName: string }) {
             isSaving={isSaving}
             onSave={saveAction}
             records={tracker.testRecords}
-            today={todayKey}
-          />
-        </div>
-        <div
-          aria-labelledby="cbt-tab"
-          className="dashboard-tab-panel"
-          hidden={activeTab !== "cbt"}
-          id="cbt-tab-panel"
-          role="tabpanel"
-        >
-          <CbtPractice
-            attempts={tracker.cbtAttempts}
-            isSaving={isSaving}
-            onSaveAttempt={saveAction}
             today={todayKey}
           />
         </div>

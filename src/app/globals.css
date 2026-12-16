@@ -159,9 +159,15 @@ a {
 
 .dashboard-tabs {
   display: flex;
+  align-items: stretch;
   gap: 0.4rem;
   margin-bottom: 1.1rem;
   border-bottom: 1px solid var(--line);
+}
+
+.dashboard-tab-list {
+  display: flex;
+  gap: 0.4rem;
 }
 
 .dashboard-tab {
@@ -176,6 +182,7 @@ a {
   background: transparent;
   font-size: 0.88rem;
   font-weight: 750;
+  text-decoration: none;
 }
 
 .dashboard-tab:hover {
@@ -195,6 +202,20 @@ a {
 
 .dashboard-tab-panel[hidden] {
   display: none;
+}
+
+.practice-cbt-back {
+  margin-bottom: 1rem;
+}
+
+.practice-cbt-loading {
+  display: grid;
+  justify-items: center;
+  gap: 0.8rem;
+  min-height: 12rem;
+  align-content: center;
+  color: var(--muted);
+  font-size: 0.85rem;
 }
 
 .eyebrow {
