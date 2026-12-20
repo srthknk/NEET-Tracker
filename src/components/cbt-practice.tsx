@@ -7,6 +7,7 @@ import {
   BookOpen,
   Check,
   Clock3,
+  FileDown,
   FileText,
   Flag,
   Maximize2,
@@ -50,10 +51,16 @@ import {
   savePracticePaper,
   type PracticePaper,
   type PracticeQuestion,
+  type PracticeTestType,
 } from "@/lib/cbt-storage";
+import {
+  applyQuestionSubjectRanges,
+  type SubjectQuestionRange,
+} from "@/lib/cbt-subjects";
+import { downloadCbtResultPdf } from "@/lib/cbt-result-pdf";
 
 type CbtAction = Extract<TrackerAction, { type: "save-cbt-attempt" }>;
-type View = "library" | "import" | "review" | "attempt" | "result";
+type View = "library" | "setup" | "import" | "review" | "attempt" | "result";
 type PaperFileKind = "questions" | "answerKey";
 type UploadDraft = {
   file: File | null;
@@ -84,6 +91,27 @@ const resultSubjectFilters: ResultSubjectFilter[] = [
   "Chemistry",
   "Biology",
   "Other",
+];
+const practiceTestTypeOptions: {
+  value: PracticeTestType;
+  label: string;
+  description: string;
+}[] = [
+  {
+    value: "part-test",
+    label: "Part test",
+    description: "A test covering selected subjects or a portion of the syllabus.",
+  },
+  {
+    value: "custom",
+    label: "Custom test",
+    description: "A test with your own subject and question-number arrangement.",
+  },
+  {
+    value: "full-syllabus",
+    label: "Full-syllabus test",
+    description: "A complete NEET-style paper using the standard subject sections.",
+  },
 ];
 const answerOptions = getPracticeAnswerOptions();
 
@@ -303,11 +331,13 @@ function PageSelection({
 }
 
 export function CbtPractice({
+  candidateName,
   attempts,
   today,
   isSaving,
   onSaveAttempt,
 }: {
+  candidateName: string;
   attempts: CbtAttempt[];
   today: string;
   isSaving: boolean;
@@ -315,6 +345,8 @@ export function CbtPractice({
 }) {
   const [view, setView] = useState<View>("library");
   const [papers, setPapers] = useState<PracticePaper[]>([]);
+  const [testType, setTestType] = useState<PracticeTestType | null>(null);
+  const [subjectRanges, setSubjectRanges] = useState<SubjectQuestionRange[]>([]);
   const [paperTitle, setPaperTitle] = useState("");
   const [durationDraft, setDurationDraft] = useState("180");
   const [marksDraft, setMarksDraft] = useState("4");
@@ -344,6 +376,7 @@ export function CbtPractice({
     useState<string | null>(null);
   const [pendingSave, setPendingSave] = useState<CbtAction | null>(null);
   const [resultSaved, setResultSaved] = useState(false);
+  const [downloadError, setDownloadError] = useState("");
   const [showPalette, setShowPalette] = useState(false);
   const [questionImageZoom, setQuestionImageZoom] = useState(1);
   const [visitedQuestions, setVisitedQuestions] = useState<Record<string, boolean>>({});
@@ -477,12 +510,24 @@ export function CbtPractice({
         answerUpload.selectedPages,
         (label, page, total) => setProgress(`${label}: ${page} of ${total}`),
       );
-      setQuestions(
-        extracted.map((question) => ({
-          ...question,
-          id: crypto.randomUUID(),
-        })),
-      );
+      const draftQuestions = extracted.map((question) => ({
+        ...question,
+        id: crypto.randomUUID(),
+      }));
+      setQuestions(draftQuestions);
+      if (testType === "part-test" || testType === "custom") {
+        const questionNumbers = draftQuestions.map((question) => question.number);
+        setSubjectRanges([
+          {
+            id: crypto.randomUUID(),
+            from: String(Math.min(...questionNumbers)),
+            to: String(Math.max(...questionNumbers)),
+            subject: "",
+          },
+        ]);
+      } else {
+        setSubjectRanges([]);
+      }
       setVerificationResult(null);
       setVerificationError("");
       setReviewPage(0);
@@ -496,6 +541,22 @@ export function CbtPractice({
     }
   }
 
+  const isExplicitSubjectMapping =
+    testType === "part-test" || testType === "custom";
+  const subjectMapping = useMemo(
+    () => applyQuestionSubjectRanges(questions, subjectRanges),
+    [questions, subjectRanges],
+  );
+  const mappedQuestionSubjects = useMemo(
+    () =>
+      new Map(
+        subjectMapping.questions.map((question) => [
+          question.id,
+          question.subject,
+        ] as const),
+      ),
+    [subjectMapping.questions],
+  );
   const unmatchedCount = questions.filter(
     (question) => question.correctAnswer === null,
   ).length;
@@ -521,6 +582,28 @@ export function CbtPractice({
     setQuestions((current) =>
       current.map((question) =>
         question.id === questionId ? { ...question, ...change } : question,
+      ),
+    );
+  }
+
+  function updateSubjectRange(
+    index: number,
+    field: "from" | "to" | "subject",
+    value: string,
+  ) {
+    if (field === "subject") {
+      const subject = subjectNames.find((item) => item === value) ?? "";
+      setSubjectRanges((current) =>
+        current.map((range, rangeIndex) =>
+          rangeIndex === index ? { ...range, subject } : range,
+        ),
+      );
+      return;
+    }
+
+    setSubjectRanges((current) =>
+      current.map((range, rangeIndex) =>
+        rangeIndex === index ? { ...range, [field]: value } : range,
       ),
     );
   }
@@ -593,6 +676,21 @@ export function CbtPractice({
       );
       return;
     }
+    if (!testType) {
+      setError("Choose whether this is a part, custom, or full-syllabus test.");
+      return;
+    }
+    if (
+      isExplicitSubjectMapping &&
+      (subjectMapping.invalidRangeIds.length > 0 ||
+        subjectMapping.unassignedNumbers.length > 0 ||
+        subjectMapping.overlappingNumbers.length > 0)
+    ) {
+      setError(
+        "Assign every question to exactly one subject using valid question ranges.",
+      );
+      return;
+    }
     if (
       !verificationResult?.verified ||
       verificationResult.answerSignature !== getAnswerSignature(questions)
@@ -620,9 +718,15 @@ export function CbtPractice({
     }
 
     setError("");
+    const questionsToSave: DraftQuestion[] = isExplicitSubjectMapping
+      ? subjectMapping.questions.flatMap((question) =>
+          question.subject ? [{ ...question, subject: question.subject }] : [],
+        )
+      : questions;
     const paper: PracticePaper = {
       id: crypto.randomUUID(),
       title: paperTitle.trim(),
+      testType,
       durationMinutes,
       marksPerCorrect,
       negativeMarksPerWrong,
@@ -633,7 +737,7 @@ export function CbtPractice({
         matchedCount: verificationResult.matchedCount,
         verifiedAt: new Date().toISOString(),
       },
-      questions,
+      questions: questionsToSave,
       createdAt: new Date().toISOString(),
     };
 
@@ -645,6 +749,8 @@ export function CbtPractice({
       setQuestionUpload(emptyUpload());
       setAnswerUpload(emptyUpload());
       setQuestions([]);
+      setSubjectRanges([]);
+      setTestType(null);
       setView("library");
     } catch (saveError) {
       setError(getErrorMessage(saveError));
@@ -937,6 +1043,22 @@ export function CbtPractice({
     }
   }
 
+  async function downloadResultReport() {
+    if (!result) {
+      return;
+    }
+    setDownloadError("");
+    try {
+      await downloadCbtResultPdf({
+        candidateName,
+        attempt: result,
+        testType: activePaper?.testType ?? null,
+      });
+    } catch (downloadFailure) {
+      setDownloadError(getErrorMessage(downloadFailure));
+    }
+  }
+
   function openPastAttempt(attempt: CbtAttempt) {
     setActivePaper(papers.find((paper) => paper.id === attempt.paperId) ?? null);
     setResult(attempt);
@@ -1003,6 +1125,13 @@ export function CbtPractice({
   const recentAttempts = useMemo(
     () => [...attempts].sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
     [attempts],
+  );
+  const availablePapers = useMemo(
+    () =>
+      papers.filter(
+        (paper) => !attempts.some((attempt) => attempt.paperId === paper.id),
+      ),
+    [attempts, papers],
   );
 
   if (view === "attempt" && activePaper && currentQuestion) {
@@ -1123,9 +1252,9 @@ export function CbtPractice({
                 <span>{Math.round(questionImageZoom * 100)}%</span>
                 <button
                   aria-label="Zoom in"
-                  disabled={questionImageZoom >= 1.6}
+                  disabled={questionImageZoom >= 3}
                   onClick={() =>
-                    setQuestionImageZoom((scale) => Math.min(1.6, Number((scale + 0.1).toFixed(1))))
+                    setQuestionImageZoom((scale) => Math.min(3, Number((scale + 0.2).toFixed(1))))
                   }
                   title="Zoom in"
                   type="button"
@@ -1460,6 +1589,14 @@ export function CbtPractice({
             </p>
           </div>
           <div className="cbt-result-hero-actions">
+            <button
+              className="outline-button"
+              onClick={() => void downloadResultReport()}
+              type="button"
+            >
+              <FileDown size={15} />
+              Download result PDF
+            </button>
             <span className="cbt-result-attempt-pill">Attempt {attemptNumber}</span>
             {activePaper && (
               <button
@@ -1475,6 +1612,8 @@ export function CbtPractice({
             </a>
           </div>
         </section>
+
+        {downloadError && <div className="alert" role="alert">{downloadError}</div>}
 
         <nav aria-label="Result sections" className="cbt-result-tabs">
           <a className="is-active" href="#cbt-result-summary">Result Summary</a>
@@ -1750,7 +1889,16 @@ export function CbtPractice({
           </div>
           <button
             className="primary-button"
-            disabled={isSaving || unmatchedCount > 0 || !isAnswerKeyVerified}
+            disabled={
+              isSaving ||
+              unmatchedCount > 0 ||
+              !isAnswerKeyVerified ||
+              !testType ||
+              (isExplicitSubjectMapping &&
+                (subjectMapping.invalidRangeIds.length > 0 ||
+                  subjectMapping.unassignedNumbers.length > 0 ||
+                  subjectMapping.overlappingNumbers.length > 0))
+            }
             onClick={() => void savePaper()}
             type="button"
           >
@@ -1877,9 +2025,114 @@ export function CbtPractice({
           )}
         </section>
         <p className="cbt-review-help">
-          Numeric answer keys map 1–4 to A–D. If the PDF has no subject headings,
-          standard NEET ranges are used; check and adjust subject labels below.
+          Numeric answer keys map 1–4 to A–D.{" "}
+          {isExplicitSubjectMapping
+            ? "Assign every extracted question to one subject range below; these assignments override automatic PDF labels."
+            : "If the PDF has no subject headings, standard NEET question ranges are used; check and adjust subject labels below."}
         </p>
+
+        {isExplicitSubjectMapping && (
+          <section aria-labelledby="cbt-subject-ranges-title" className="cbt-subject-ranges">
+            <div className="cbt-subject-ranges-heading">
+              <div>
+                <h3 id="cbt-subject-ranges-title">Question subject ranges</h3>
+                <p>For example, questions 1–48 can all be assigned to Biology.</p>
+              </div>
+              <button
+                className="outline-button"
+                onClick={() =>
+                  setSubjectRanges((current) => [
+                    ...current,
+                    {
+                      id: crypto.randomUUID(),
+                      from: "",
+                      to: "",
+                      subject: "",
+                    },
+                  ])
+                }
+                type="button"
+              >
+                <Plus size={14} />
+                Add range
+              </button>
+            </div>
+            <div className="cbt-subject-range-list">
+              {subjectRanges.map((range, index) => (
+                <div className="cbt-subject-range-row" key={range.id}>
+                  <label>
+                    From question
+                    <input
+                      max={300}
+                      min={1}
+                      onChange={(event) =>
+                        updateSubjectRange(index, "from", event.target.value)
+                      }
+                      type="number"
+                      value={range.from}
+                    />
+                  </label>
+                  <label>
+                    To question
+                    <input
+                      max={300}
+                      min={1}
+                      onChange={(event) =>
+                        updateSubjectRange(index, "to", event.target.value)
+                      }
+                      type="number"
+                      value={range.to}
+                    />
+                  </label>
+                  <label>
+                    Subject
+                    <select
+                      onChange={(event) =>
+                        updateSubjectRange(index, "subject", event.target.value)
+                      }
+                      value={range.subject}
+                    >
+                      <option value="">Choose subject</option>
+                      {subjectNames
+                        .filter((subject) => subject !== "Other")
+                        .map((subject) => (
+                          <option key={subject} value={subject}>{subject}</option>
+                        ))}
+                    </select>
+                  </label>
+                  <button
+                    aria-label={`Remove subject range ${index + 1}`}
+                    className="cbt-subject-range-remove"
+                    disabled={subjectRanges.length === 1}
+                    onClick={() =>
+                      setSubjectRanges((current) =>
+                        current.filter((item) => item.id !== range.id),
+                      )
+                    }
+                    type="button"
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                </div>
+              ))}
+            </div>
+            {(subjectMapping.invalidRangeIds.length > 0 ||
+              subjectMapping.unassignedNumbers.length > 0 ||
+              subjectMapping.overlappingNumbers.length > 0) && (
+              <p className="cbt-subject-range-status" role="status">
+                {subjectMapping.invalidRangeIds.length > 0
+                  ? "Complete each range with valid question numbers and a subject. "
+                  : ""}
+                {subjectMapping.unassignedNumbers.length > 0
+                  ? `Questions not assigned exactly once: ${subjectMapping.unassignedNumbers.slice(0, 10).join(", ")}${subjectMapping.unassignedNumbers.length > 10 ? "…" : ""}. `
+                  : ""}
+                {subjectMapping.overlappingNumbers.length > 0
+                  ? `Overlapping ranges: ${subjectMapping.overlappingNumbers.slice(0, 10).join(", ")}${subjectMapping.overlappingNumbers.length > 10 ? "…" : ""}.`
+                  : ""}
+              </p>
+            )}
+          </section>
+        )}
 
         <div className="cbt-review-controls">
           <label className="field">
@@ -1971,24 +2224,31 @@ export function CbtPractice({
                   <span className="cbt-answer-missing">Key not detected</span>
                 )}
               </div>
-              <label>
-                Subject
-                <select
-                  onChange={(event) => {
-                    const subject = subjectNames.find(
-                      (item) => item === event.target.value,
-                    );
-                    if (subject) {
-                      updateQuestion(question.id, { subject });
-                    }
-                  }}
-                  value={question.subject}
-                >
-                  {subjectNames.map((subject) => (
-                    <option key={subject} value={subject}>{subject}</option>
-                  ))}
-                </select>
-              </label>
+              {!isExplicitSubjectMapping && (
+                <label>
+                  Subject
+                  <select
+                    onChange={(event) => {
+                      const subject = subjectNames.find(
+                        (item) => item === event.target.value,
+                      );
+                      if (subject) {
+                        updateQuestion(question.id, { subject });
+                      }
+                    }}
+                    value={question.subject}
+                  >
+                    {subjectNames.map((subject) => (
+                      <option key={subject} value={subject}>{subject}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {isExplicitSubjectMapping && (
+                <span className="cbt-mapped-question-subject">
+                  Subject: {mappedQuestionSubjects.get(question.id) ?? "Not assigned"}
+                </span>
+              )}
               <label>
                 Answer
                 <select
@@ -2051,7 +2311,7 @@ export function CbtPractice({
             NEET practice test.
           </p>
           <div className="cbt-library-hero-meta">
-            <span><FileText size={14} /> {papers.length} saved papers</span>
+            <span><FileText size={14} /> {availablePapers.length} practice papers</span>
             <span><Check size={14} /> {recentAttempts.length} attempts</span>
           </div>
         </div>
@@ -2059,12 +2319,14 @@ export function CbtPractice({
           className="primary-button"
           onClick={() => {
             setError("");
-            setView("import");
+            setTestType(null);
+            setSubjectRanges([]);
+            setView("setup");
           }}
           type="button"
         >
           <Plus size={16} />
-          Create a practice paper
+          Create a practice test
         </button>
       </header>
 
@@ -2085,14 +2347,11 @@ export function CbtPractice({
             <h3>Your practice papers</h3>
             <p>Only papers with a complete system answer-key check can be started.</p>
           </div>
-          <span>{papers.length} {papers.length === 1 ? "paper" : "papers"}</span>
+          <span>{availablePapers.length} {availablePapers.length === 1 ? "paper" : "papers"}</span>
         </div>
-        {papers.length > 0 ? (
+        {availablePapers.length > 0 ? (
           <div className="cbt-paper-library">
-            {papers.map((paper) => {
-              const paperAttempts = attempts.filter(
-                (attempt) => attempt.paperId === paper.id,
-              );
+            {availablePapers.map((paper) => {
               const hasVerifiedKey = paper.answerKeyVerification?.verified === true;
               return (
                 <article className="cbt-paper-card" key={paper.id}>
@@ -2101,7 +2360,7 @@ export function CbtPractice({
                     <h3>{paper.title}</h3>
                     <p>
                       {paper.questions.length} questions · {paper.durationMinutes} min
-                      {" · "}{paperAttempts.length} {paperAttempts.length === 1 ? "attempt" : "attempts"}
+                      {" · "}{practiceTestTypeOptions.find((option) => option.value === paper.testType)?.label ?? "Test"}
                     </p>
                     <p
                       className={
@@ -2140,18 +2399,26 @@ export function CbtPractice({
           <div className="cbt-library-empty">
             <span><BookOpen size={22} /></span>
             <div>
-              <h3>Build your first practice paper</h3>
+              <h3>
+                {recentAttempts.length > 0
+                  ? "No unattempted practice papers"
+                  : "Build your first practice paper"}
+              </h3>
               <p>
-                Import question and answer-key PDFs, remove any solution pages,
-                then verify the key before starting.
+                Unattempted papers are listed here. Import question and
+                answer-key PDFs, remove solution pages, then verify the key.
               </p>
             </div>
             <button
               className="outline-button"
-              onClick={() => setView("import")}
+              onClick={() => {
+                setTestType(null);
+                setSubjectRanges([]);
+                setView("setup");
+              }}
               type="button"
             >
-              Import first paper
+              Create a practice test
               <ArrowRight size={15} />
             </button>
           </div>
@@ -2159,10 +2426,10 @@ export function CbtPractice({
       </section>
 
       {recentAttempts.length > 0 && (
-        <section aria-label="Recent CBT attempts" className="cbt-attempt-archive">
+        <section aria-label="CBT attempt archive" className="cbt-attempt-archive">
           <div className="cbt-attempt-archive-heading">
             <div>
-              <h3>Recent attempts</h3>
+              <h3>Attempt archive</h3>
               <p>Your submitted tests, newest first</p>
             </div>
             <span>Saved to your tracker</span>
@@ -2200,6 +2467,73 @@ export function CbtPractice({
           </div>
           <p>Question images are available when the paper is saved in this browser.</p>
         </section>
+      )}
+
+      {view === "setup" && (
+        <div className="cbt-import-overlay">
+          <section
+            aria-labelledby="cbt-test-type-title"
+            className="cbt-import-dialog cbt-test-type-dialog"
+          >
+            <header className="cbt-import-dialog-header">
+              <div>
+                <p className="eyebrow">Create a practice test</p>
+                <h2 id="cbt-test-type-title">What type of test is this?</h2>
+                <p>
+                  Choose the test format first. Part and custom tests let you
+                  assign question-number ranges to their subjects after extraction.
+                </p>
+              </div>
+              <button
+                aria-label="Close test setup"
+                className="cbt-import-close"
+                onClick={() => setView("library")}
+                type="button"
+              >
+                <X size={19} />
+              </button>
+            </header>
+            <fieldset className="cbt-test-type-options">
+              <legend className="sr-only">Practice test type</legend>
+              {practiceTestTypeOptions.map((option) => (
+                <label
+                  className={`cbt-test-type-option${testType === option.value ? " is-selected" : ""}`}
+                  key={option.value}
+                >
+                  <input
+                    checked={testType === option.value}
+                    name="practice-test-type"
+                    onChange={() => setTestType(option.value)}
+                    type="radio"
+                    value={option.value}
+                  />
+                  <span>
+                    <strong>{option.label}</strong>
+                    <small>{option.description}</small>
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+            <footer className="cbt-import-actions cbt-test-type-actions">
+              <button
+                className="outline-button"
+                onClick={() => setView("library")}
+                type="button"
+              >
+                Cancel
+              </button>
+              <button
+                className="primary-button"
+                disabled={!testType}
+                onClick={() => setView("import")}
+                type="button"
+              >
+                Continue to PDFs
+                <ArrowRight size={15} />
+              </button>
+            </footer>
+          </section>
+        </div>
       )}
 
       {view === "import" && (

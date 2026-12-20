@@ -50,6 +50,9 @@ type PageText = {
 const MAX_PDF_SIZE = 60 * 1024 * 1024;
 const MAX_PDF_PAGES = 400;
 const ANSWER_OPTIONS: PracticeAnswer[] = ["A", "B", "C", "D"];
+const MAX_QUESTION_RENDER_SCALE = 3;
+const MAX_QUESTION_RENDER_DIMENSION = 6000;
+const MAX_QUESTION_RENDER_PIXELS = 24_000_000;
 
 async function loadPdfJs() {
   const pdfjs = await import("pdfjs-dist");
@@ -98,8 +101,7 @@ function canvasToBlob(canvas: HTMLCanvasElement) {
           reject(new Error("Could not save an image from the PDF page."));
         }
       },
-      "image/jpeg",
-      0.9,
+      "image/png",
     );
   });
 }
@@ -492,9 +494,16 @@ export async function buildQuestionImages(
       }
 
       const columns = getColumns(pageMarkers, baseViewport.width);
-      const rendered = renderCanvas(page, 1.75);
+      const renderArea = baseViewport.width * baseViewport.height;
+      const renderScale = Math.min(
+        MAX_QUESTION_RENDER_SCALE,
+        MAX_QUESTION_RENDER_DIMENSION / baseViewport.width,
+        MAX_QUESTION_RENDER_DIMENSION / baseViewport.height,
+        Math.sqrt(MAX_QUESTION_RENDER_PIXELS / renderArea),
+      );
+      const rendered = renderCanvas(page, renderScale);
       await rendered.render;
-      const renderScale = rendered.viewport.width / baseViewport.width;
+      const actualRenderScale = rendered.viewport.width / baseViewport.width;
       const sourceContext = rendered.canvas.getContext("2d");
       if (!sourceContext) {
         throw new Error("Your browser could not render a question page.");
@@ -505,17 +514,19 @@ export async function buildQuestionImages(
         for (let index = 0; index < markers.length; index += 1) {
           const marker = markers[index];
           const nextMarker = markers[index + 1];
-          const sourceX = Math.max(0, (column.left - 5) * renderScale);
+          const sourceX = Math.max(0, Math.floor((column.left - 5) * actualRenderScale));
           const sourceRight = Math.min(
             rendered.canvas.width,
-            (column.right + 5) * renderScale,
+            Math.ceil((column.right + 5) * actualRenderScale),
           );
-          const sourceY = Math.max(0, (marker.y - 18) * renderScale);
+          const sourceY = Math.max(0, Math.floor((marker.y - 18) * actualRenderScale));
           const sourceBottom = nextMarker
             ? Math.min(
                 rendered.canvas.height,
-                (nextMarker.y - Math.max(12, nextMarker.height) - 5) *
-                  renderScale,
+                Math.ceil(
+                  (nextMarker.y - Math.max(12, nextMarker.height) - 5) *
+                    actualRenderScale,
+                ),
               )
             : rendered.canvas.height;
           const sourceWidth = Math.max(1, sourceRight - sourceX);

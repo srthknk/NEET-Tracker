@@ -16,9 +16,12 @@ export type PracticePaperAnswerVerification = {
   verifiedAt: string;
 };
 
+export type PracticeTestType = "part-test" | "custom" | "full-syllabus";
+
 export type PracticePaper = {
   id: string;
   title: string;
+  testType?: PracticeTestType;
   durationMinutes: number;
   marksPerCorrect: number;
   negativeMarksPerWrong: number;

@@ -145,6 +145,7 @@ export function PracticeCbtPage({
         ) : (
           <CbtPractice
             attempts={attempts}
+            candidateName={greetingName}
             isSaving={isSaving}
             onSaveAttempt={saveAttempt}
             today={getDateKey(new Date())}
