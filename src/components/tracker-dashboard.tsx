@@ -15,7 +15,9 @@ import {
   ClipboardCheck,
   ChevronDown,
   ChevronRight,
+  Download,
   Edit3,
+  FileText,
   Flame,
   LogOut,
   LockKeyhole,
@@ -23,6 +25,7 @@ import {
   Quote,
   Save,
   Target,
+  X,
 } from "lucide-react";
 import Link from "next/link";
 import {
@@ -48,6 +51,10 @@ import {
   getPlanDay,
   isChapterLocked,
 } from "@/lib/discipline";
+import {
+  downloadCbtPdfFormatSample,
+  type CbtPdfSampleKind,
+} from "@/lib/cbt-pdf-format";
 
 const completionColors = ["#c99a3b", "#e8ebf0"];
 
@@ -145,6 +152,29 @@ export function TrackerDashboard({ displayName }: { displayName: string }) {
     null,
   );
   const [overrideAcknowledged, setOverrideAcknowledged] = useState(false);
+  const [showPdfFormat, setShowPdfFormat] = useState(false);
+  const [formatDownloadError, setFormatDownloadError] = useState("");
+  const [isDownloadingFormat, setIsDownloadingFormat] = useState(false);
+
+  useEffect(() => {
+    if (!showPdfFormat) {
+      return;
+    }
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    function handleEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setShowPdfFormat(false);
+      }
+    }
+    window.addEventListener("keydown", handleEscape);
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", handleEscape);
+    };
+  }, [showPdfFormat]);
 
   const loadTracker = useCallback(async () => {
     setError("");
@@ -352,6 +382,20 @@ export function TrackerDashboard({ displayName }: { displayName: string }) {
     }
   }
 
+  async function downloadFormatSample(kind: CbtPdfSampleKind) {
+    setFormatDownloadError("");
+    setIsDownloadingFormat(true);
+    try {
+      await downloadCbtPdfFormatSample(kind);
+    } catch {
+      setFormatDownloadError(
+        "Could not create the sample PDF. Please try again.",
+      );
+    } finally {
+      setIsDownloadingFormat(false);
+    }
+  }
+
   if (isLoading) {
     return (
       <main aria-busy="true" className="loading-state">
@@ -417,21 +461,172 @@ export function TrackerDashboard({ displayName }: { displayName: string }) {
           </div>
         </div>
         <div className="profile-area">
-          <span className="profile-name">{greetingName}</span>
-          <span className="avatar" aria-hidden="true">
-            {greetingName.charAt(0).toUpperCase()}
-          </span>
-          <button
-            aria-label="Sign out"
-            className="logout-button"
-            onClick={() => void signOut()}
-            type="button"
-          >
-            <LogOut size={16} />
-            Sign out
-          </button>
+          <details className="profile-menu">
+            <summary
+              aria-label={`Profile menu for ${greetingName}`}
+              className="profile-menu-trigger"
+            >
+              <span className="profile-name">{greetingName}</span>
+              <span className="avatar" aria-hidden="true">
+                {greetingName.charAt(0).toUpperCase()}
+              </span>
+              <ChevronDown aria-hidden="true" size={15} />
+            </summary>
+            <div className="profile-menu-panel">
+              <p className="profile-menu-heading">{greetingName}</p>
+              <button
+                className="profile-menu-item"
+                onClick={(event) => {
+                  setFormatDownloadError("");
+                  setShowPdfFormat(true);
+                  event.currentTarget.closest("details")?.removeAttribute("open");
+                }}
+                type="button"
+              >
+                <FileText aria-hidden="true" size={16} />
+                Expected PDF format
+              </button>
+              <button
+                className="profile-menu-item"
+                onClick={() => void signOut()}
+                type="button"
+              >
+                <LogOut aria-hidden="true" size={16} />
+                Sign out
+              </button>
+            </div>
+          </details>
         </div>
       </header>
+
+      {showPdfFormat && (
+        <div
+          className="pdf-format-backdrop"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) {
+              setShowPdfFormat(false);
+            }
+          }}
+        >
+          <section
+            aria-describedby="pdf-format-description"
+            aria-labelledby="pdf-format-title"
+            aria-modal="true"
+            className="pdf-format-dialog"
+            role="dialog"
+          >
+            <div className="pdf-format-heading">
+              <div>
+                <p className="eyebrow">Practice CBT upload guide</p>
+                <h2 id="pdf-format-title">Expected PDF format</h2>
+                <p id="pdf-format-description">
+                  Follow these layouts for the most reliable question detection,
+                  subject mapping, and answer matching.
+                </p>
+              </div>
+              <button
+                aria-label="Close PDF format guide"
+                className="icon-button pdf-format-close"
+                onClick={() => setShowPdfFormat(false)}
+                type="button"
+              >
+                <X aria-hidden="true" size={18} />
+              </button>
+            </div>
+
+            <div className="pdf-format-grid">
+              <article className="pdf-format-card">
+                <div className="pdf-format-card-title">
+                  <FileText aria-hidden="true" size={19} />
+                  <h3>Question paper</h3>
+                </div>
+                <ul>
+                  <li>
+                    Use a text-based PDF with selectable text, not scanned
+                    images.
+                  </li>
+                  <li>
+                    Prefer one column. Put each unique question label on its own
+                    line, in order, from the first question onward.
+                  </li>
+                  <li>
+                    Put the stem and A-D options below its label. Keep solutions
+                    and the answer key out of these pages.
+                  </li>
+                  <li>
+                    Add subject names on separate lines: PHYSICS, CHEMISTRY,
+                    BOTANY, ZOOLOGY, or BIOLOGY. For custom papers, set the
+                    subject number ranges during test creation.
+                  </li>
+                </ul>
+                <pre>{`BIOLOGY
+Q1.
+Question stem goes here.
+(A) First option
+(B) Second option
+(C) Third option
+(D) Fourth option`}</pre>
+                <button
+                  className="outline-button pdf-format-download"
+                  disabled={isDownloadingFormat}
+                  onClick={() => void downloadFormatSample("questions")}
+                  type="button"
+                >
+                  <Download aria-hidden="true" size={16} />
+                  Download question sample
+                </button>
+              </article>
+
+              <article className="pdf-format-card">
+                <div className="pdf-format-card-title">
+                  <FileText aria-hidden="true" size={19} />
+                  <h3>Answer key</h3>
+                </div>
+                <ul>
+                  <li>
+                    Use the same question numbers as the paper, with one answer
+                    per line.
+                  </li>
+                  <li>
+                    Use A, B, C, or D. Numeric choices 1-4 are also accepted,
+                    but letters are clearest.
+                  </li>
+                  <li>
+                    Keep this PDF to the answer key only. Do not mix in
+                    explanations, duplicate keys, or worked solutions.
+                  </li>
+                </ul>
+                <pre>{`Q1. A
+Q2. C
+Q3. B
+Q4. D`}</pre>
+                <button
+                  className="outline-button pdf-format-download"
+                  disabled={isDownloadingFormat}
+                  onClick={() => void downloadFormatSample("answer-key")}
+                  type="button"
+                >
+                  <Download aria-hidden="true" size={16} />
+                  Download answer-key sample
+                </button>
+              </article>
+            </div>
+
+            <p className="pdf-format-note">
+              The app can read common numbered formats too, but this layout
+              avoids ambiguity. For a biology-only paper, label it BIOLOGY or
+              assign all its question numbers to Biology when creating a custom
+              test. Choose Part, Custom, or Full syllabus separately in the
+              test setup.
+            </p>
+            {formatDownloadError && (
+              <p className="alert" role="alert">
+                {formatDownloadError}
+              </p>
+            )}
+          </section>
+        </div>
+      )}
 
       <main className="main-content">
         <section className="welcome-row">

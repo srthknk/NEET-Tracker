@@ -1,4 +1,8 @@
-import type { PracticeAnswer, PracticeSubject } from "@/lib/types";
+import type {
+  CbtTestType,
+  PracticeAnswer,
+  PracticeSubject,
+} from "@/lib/types";
 
 export type PracticeQuestion = {
   id: string;
@@ -16,7 +20,7 @@ export type PracticePaperAnswerVerification = {
   verifiedAt: string;
 };
 
-export type PracticeTestType = "part-test" | "custom" | "full-syllabus";
+export type PracticeTestType = CbtTestType;
 
 export type PracticePaper = {
   id: string;

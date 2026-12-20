@@ -65,6 +65,7 @@ export type TestRecord = {
 };
 
 export type PracticeAnswer = "A" | "B" | "C" | "D";
+export type CbtTestType = "part-test" | "custom" | "full-syllabus";
 export type PracticeSubject =
   | "Physics"
   | "Chemistry"
@@ -87,6 +88,7 @@ export type CbtAttempt = {
   id: string;
   paperId: string;
   paperName: string;
+  testType?: CbtTestType;
   attemptedOn: string;
   timeLimitSeconds: number;
   timeTakenSeconds: number;
@@ -176,6 +178,7 @@ export type TrackerAction =
       id: string;
       paperId: string;
       paperName: string;
+      testType?: CbtTestType;
       attemptedOn: string;
       timeLimitSeconds: number;
       timeTakenSeconds: number;

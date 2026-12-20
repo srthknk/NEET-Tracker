@@ -72,6 +72,7 @@ type UploadDraft = {
 type DraftQuestion = PracticeQuestion;
 type SubjectFilter = "All" | PracticeSubject;
 type ResultSubjectFilter = "All" | "Physics" | "Chemistry" | "Biology" | "Other";
+type ResultSection = "summary" | "subjects" | "comparison" | "questions";
 type VerifiedAnswerResult = SystemAnswerVerificationResult & {
   answerSignature: string;
 };
@@ -114,6 +115,19 @@ const practiceTestTypeOptions: {
   },
 ];
 const answerOptions = getPracticeAnswerOptions();
+
+function getAttemptTestTypeLabel(
+  attempt: CbtAttempt,
+  papers: PracticePaper[],
+) {
+  const testType =
+    attempt.testType ??
+    papers.find((paper) => paper.id === attempt.paperId)?.testType;
+  return (
+    practiceTestTypeOptions.find((option) => option.value === testType)?.label ??
+    "Legacy Test"
+  );
+}
 
 function getResultSubject(subject: PracticeSubject): Exclude<ResultSubjectFilter, "All"> {
   if (subject === "Botany" || subject === "Zoology") {
@@ -372,6 +386,8 @@ export function CbtPractice({
   const [result, setResult] = useState<CbtAttempt | null>(null);
   const [resultSubjectFilter, setResultSubjectFilter] =
     useState<ResultSubjectFilter>("All");
+  const [activeResultSection, setActiveResultSection] =
+    useState<ResultSection>("summary");
   const [selectedResultQuestionId, setSelectedResultQuestionId] =
     useState<string | null>(null);
   const [pendingSave, setPendingSave] = useState<CbtAction | null>(null);
@@ -851,6 +867,7 @@ export function CbtPractice({
       id: crypto.randomUUID(),
       paperId: activePaper.id,
       paperName: activePaper.title,
+      testType: activePaper.testType,
       attemptedOn: attemptDate,
       timeLimitSeconds,
       timeTakenSeconds,
@@ -869,6 +886,7 @@ export function CbtPractice({
       id: attempt.id,
       paperId: activePaper.id,
       paperName: activePaper.title,
+      testType: activePaper.testType,
       attemptedOn: attempt.attemptedOn,
       timeLimitSeconds: attempt.timeLimitSeconds,
       timeTakenSeconds: attempt.timeTakenSeconds,
@@ -879,6 +897,7 @@ export function CbtPractice({
 
     setResult(attempt);
     setResultSubjectFilter("All");
+    setActiveResultSection("summary");
     setSelectedResultQuestionId(null);
     setIsFullscreen(false);
     setView("result");
@@ -1052,7 +1071,7 @@ export function CbtPractice({
       await downloadCbtResultPdf({
         candidateName,
         attempt: result,
-        testType: activePaper?.testType ?? null,
+        testType: result.testType ?? activePaper?.testType ?? null,
       });
     } catch (downloadFailure) {
       setDownloadError(getErrorMessage(downloadFailure));
@@ -1063,7 +1082,10 @@ export function CbtPractice({
     setActivePaper(papers.find((paper) => paper.id === attempt.paperId) ?? null);
     setResult(attempt);
     setResultSubjectFilter("All");
+    setActiveResultSection("summary");
     setSelectedResultQuestionId(null);
+    setShowPalette(false);
+    setIsFullscreen(false);
     setPendingSave(null);
     setResultSaved(true);
     setView("result");
@@ -1408,7 +1430,7 @@ export function CbtPractice({
               className="cbt-submit-dialog"
               role="dialog"
             >
-              <h2 id="cbt-submit-title">Submit this test?</h2>
+              <h2 id="cbt-submit-title">Submit this Test?</h2>
               <p>
                 You have answered {answeredCount} of {activePaper.questions.length}
                 questions and marked {markedCount} for review. Unanswered questions
@@ -1420,7 +1442,7 @@ export function CbtPractice({
                   onClick={() => setShowSubmitConfirmation(false)}
                   type="button"
                 >
-                  Continue test
+                  Continue Test
                 </button>
                 <button
                   className="cbt-submit-button"
@@ -1580,7 +1602,7 @@ export function CbtPractice({
 
         <section className="cbt-result-hero">
           <div className="cbt-result-hero-copy">
-            <p className="eyebrow">Practice test result</p>
+            <p className="eyebrow">Practice Test result</p>
             <h1 id="cbt-result-title">{result.paperName}</h1>
             <p>
               {totalQuestions} Questions · {maxScore} Marks ·{" "}
@@ -1595,7 +1617,7 @@ export function CbtPractice({
               type="button"
             >
               <FileDown size={15} />
-              Download result PDF
+              Download Result PDF
             </button>
             <span className="cbt-result-attempt-pill">Attempt {attemptNumber}</span>
             {activePaper && (
@@ -1607,7 +1629,11 @@ export function CbtPractice({
                 Reattempt
               </button>
             )}
-            <a className="cbt-result-detail-button" href="#cbt-question-review">
+            <a
+              className="cbt-result-detail-button"
+              href="#cbt-question-review"
+              onClick={() => setActiveResultSection("questions")}
+            >
               Detailed Analysis <ArrowRight size={15} />
             </a>
           </div>
@@ -1616,8 +1642,34 @@ export function CbtPractice({
         {downloadError && <div className="alert" role="alert">{downloadError}</div>}
 
         <nav aria-label="Result sections" className="cbt-result-tabs">
-          <a className="is-active" href="#cbt-result-summary">Result Summary</a>
-          <a href="#cbt-performance-comparison">Performance Comparison</a>
+          <a
+            className={activeResultSection === "summary" ? "is-active" : ""}
+            href="#cbt-result-summary"
+            onClick={() => setActiveResultSection("summary")}
+          >
+            Summary
+          </a>
+          <a
+            className={activeResultSection === "subjects" ? "is-active" : ""}
+            href="#cbt-subject-results"
+            onClick={() => setActiveResultSection("subjects")}
+          >
+            Sections
+          </a>
+          <a
+            className={activeResultSection === "comparison" ? "is-active" : ""}
+            href="#cbt-performance-comparison"
+            onClick={() => setActiveResultSection("comparison")}
+          >
+            Comparison
+          </a>
+          <a
+            className={activeResultSection === "questions" ? "is-active" : ""}
+            href="#cbt-question-review"
+            onClick={() => setActiveResultSection("questions")}
+          >
+            Questions
+          </a>
         </nav>
 
         <section aria-label="Score summary" className="cbt-result-score-grid" id="cbt-result-summary">
@@ -1661,7 +1713,7 @@ export function CbtPractice({
           </div>
         </section>
 
-        <section className="cbt-subject-results">
+        <section className="cbt-subject-results" id="cbt-subject-results">
           <div className="cbt-result-section-heading">
             <div>
               <h2>Section Wise Performance</h2>
@@ -1685,12 +1737,12 @@ export function CbtPractice({
                 {subjectStats.map((stats) => (
                   <tr key={stats.subject}>
                     <th scope="row">{stats.subject}</th>
-                    <td>{stats.score}/{stats.maxScore}</td>
-                    <td>{stats.correct}</td>
-                    <td>{stats.incorrect}</td>
-                    <td>{stats.skipped}</td>
-                    <td>{stats.accuracy}%</td>
-                    <td>{formatAttemptDuration(stats.timeTaken)}</td>
+                    <td data-label="Score">{stats.score}/{stats.maxScore}</td>
+                    <td data-label="Correct">{stats.correct}</td>
+                    <td data-label="Incorrect">{stats.incorrect}</td>
+                    <td data-label="Skipped">{stats.skipped}</td>
+                    <td data-label="Accuracy">{stats.accuracy}%</td>
+                    <td data-label="Time taken">{formatAttemptDuration(stats.timeTaken)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -2145,7 +2197,7 @@ export function CbtPractice({
             />
           </label>
           <label className="field">
-            Test duration (minutes)
+            Test Duration (minutes)
             <input
               max={180}
               min={1}
@@ -2308,7 +2360,7 @@ export function CbtPractice({
           <h2 id="cbt-library-title">Practice CBT</h2>
           <p>
             Turn your question and answer-key PDFs into a timed, desktop-first
-            NEET practice test.
+            NEET Practice Test.
           </p>
           <div className="cbt-library-hero-meta">
             <span><FileText size={14} /> {availablePapers.length} practice papers</span>
@@ -2326,7 +2378,7 @@ export function CbtPractice({
           type="button"
         >
           <Plus size={16} />
-          Create a practice test
+          Create a Practice Test
         </button>
       </header>
 
@@ -2418,7 +2470,7 @@ export function CbtPractice({
               }}
               type="button"
             >
-              Create a practice test
+              Create a Practice Test
               <ArrowRight size={15} />
             </button>
           </div>
@@ -2430,40 +2482,46 @@ export function CbtPractice({
           <div className="cbt-attempt-archive-heading">
             <div>
               <h3>Attempt archive</h3>
-              <p>Your submitted tests, newest first</p>
+              <p>Your submitted Practice Tests, newest first</p>
             </div>
             <span>Saved to your tracker</span>
           </div>
           <div className="cbt-attempt-card-grid">
-            {recentAttempts.slice(0, 20).map((attempt) => (
-              <button
-                aria-label={`View ${attempt.paperName} result, ${attempt.score} marks`}
-                className="cbt-attempt-card"
-                key={attempt.id}
-                onClick={() => openPastAttempt(attempt)}
-                type="button"
-              >
-                <span className="cbt-attempt-card-heading">
-                  <span>
-                    <small>{formatAttemptDate(attempt.attemptedOn)}</small>
-                    <strong>{attempt.paperName}</strong>
+            {recentAttempts.slice(0, 20).map((attempt) => {
+              const testTypeLabel = getAttemptTestTypeLabel(attempt, papers);
+              return (
+                <button
+                  aria-label={`View ${attempt.paperName} result, ${testTypeLabel}, ${attempt.score} marks`}
+                  className="cbt-attempt-card"
+                  key={attempt.id}
+                  onClick={() => openPastAttempt(attempt)}
+                  type="button"
+                >
+                  <span className="cbt-attempt-card-heading">
+                    <span>
+                      <small>{formatAttemptDate(attempt.attemptedOn)}</small>
+                      <small className="cbt-attempt-card-type">
+                        {testTypeLabel}
+                      </small>
+                      <strong>{attempt.paperName}</strong>
+                    </span>
+                    <span className="cbt-attempt-card-score">
+                      {attempt.score}
+                      <small>/{attempt.questionResults.length * attempt.marksPerCorrect}</small>
+                    </span>
                   </span>
-                  <span className="cbt-attempt-card-score">
-                    {attempt.score}
-                    <small>/{attempt.questionResults.length * attempt.marksPerCorrect}</small>
+                  <span className="cbt-attempt-card-stats">
+                    <span><strong>{attempt.correctCount}</strong> correct</span>
+                    <span><strong>{attempt.incorrectCount}</strong> incorrect</span>
+                    <span><strong>{attempt.skippedCount}</strong> skipped</span>
                   </span>
-                </span>
-                <span className="cbt-attempt-card-stats">
-                  <span><strong>{attempt.correctCount}</strong> correct</span>
-                  <span><strong>{attempt.incorrectCount}</strong> incorrect</span>
-                  <span><strong>{attempt.skippedCount}</strong> skipped</span>
-                </span>
-                <span className="cbt-attempt-card-footer">
-                  <span>Finished in {formatAttemptDuration(attempt.timeTakenSeconds)}</span>
-                  <span>View result <ArrowRight size={14} /></span>
-                </span>
-              </button>
-            ))}
+                  <span className="cbt-attempt-card-footer">
+                    <span>Finished in {formatAttemptDuration(attempt.timeTakenSeconds)}</span>
+                    <span>View result <ArrowRight size={14} /></span>
+                  </span>
+                </button>
+              );
+            })}
           </div>
           <p>Question images are available when the paper is saved in this browser.</p>
         </section>
@@ -2477,11 +2535,11 @@ export function CbtPractice({
           >
             <header className="cbt-import-dialog-header">
               <div>
-                <p className="eyebrow">Create a practice test</p>
-                <h2 id="cbt-test-type-title">What type of test is this?</h2>
+                <p className="eyebrow">Practice test setup</p>
+                <h2 id="cbt-test-type-title">Choose your test type</h2>
                 <p>
-                  Choose the test format first. Part and custom tests let you
-                  assign question-number ranges to their subjects after extraction.
+                  Choose the format first. You can assign question ranges to
+                  subjects for part and custom tests in the next step.
                 </p>
               </div>
               <button
@@ -2495,24 +2553,35 @@ export function CbtPractice({
             </header>
             <fieldset className="cbt-test-type-options">
               <legend className="sr-only">Practice test type</legend>
-              {practiceTestTypeOptions.map((option) => (
-                <label
-                  className={`cbt-test-type-option${testType === option.value ? " is-selected" : ""}`}
-                  key={option.value}
-                >
-                  <input
-                    checked={testType === option.value}
-                    name="practice-test-type"
-                    onChange={() => setTestType(option.value)}
-                    type="radio"
-                    value={option.value}
-                  />
-                  <span>
-                    <strong>{option.label}</strong>
-                    <small>{option.description}</small>
-                  </span>
-                </label>
-              ))}
+              {practiceTestTypeOptions.map((option) => {
+                const TypeIcon =
+                  option.value === "full-syllabus"
+                    ? BookOpen
+                    : option.value === "part-test"
+                      ? PanelRight
+                      : FileText;
+                return (
+                  <label
+                    className={`cbt-test-type-option${testType === option.value ? " is-selected" : ""}`}
+                    key={option.value}
+                  >
+                    <input
+                      checked={testType === option.value}
+                      name="practice-test-type"
+                      onChange={() => setTestType(option.value)}
+                      type="radio"
+                      value={option.value}
+                    />
+                    <span aria-hidden="true" className="cbt-test-type-icon">
+                      <TypeIcon size={20} strokeWidth={1.8} />
+                    </span>
+                    <span className="cbt-test-type-copy">
+                      <strong>{option.label}</strong>
+                      <small>{option.description}</small>
+                    </span>
+                  </label>
+                );
+              })}
             </fieldset>
             <footer className="cbt-import-actions cbt-test-type-actions">
               <button

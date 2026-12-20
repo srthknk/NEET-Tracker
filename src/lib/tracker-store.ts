@@ -409,6 +409,7 @@ export async function updateTracker(
             id: action.id,
             paperId: action.paperId,
             paperName: action.paperName,
+            ...(action.testType ? { testType: action.testType } : {}),
             attemptedOn: action.attemptedOn,
             timeLimitSeconds: action.timeLimitSeconds,
             timeTakenSeconds: action.timeTakenSeconds,

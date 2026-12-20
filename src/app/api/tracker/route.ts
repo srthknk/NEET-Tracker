@@ -106,6 +106,7 @@ const actionSchema = z.union([
     id: z.string().uuid(),
     paperId: z.string().uuid(),
     paperName: z.string().trim().min(1).max(120),
+    testType: z.enum(["part-test", "custom", "full-syllabus"]).optional(),
     attemptedOn: z.iso.date(),
     timeLimitSeconds: z.number().int().min(60).max(10_800),
     timeTakenSeconds: z.number().int().min(0).max(10_800),
