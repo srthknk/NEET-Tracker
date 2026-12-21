@@ -1974,7 +1974,14 @@ export function CbtPractice({
               10,
           ) / 10
         : result.score;
-    const scoreHistory = comparisonAttempts.slice(-8);
+    const trendAttempts = recentAttempts.some(
+      (attempt) => attempt.id === result.id,
+    )
+      ? recentAttempts
+      : [...recentAttempts, result].sort((left, right) =>
+          right.createdAt.localeCompare(left.createdAt),
+        );
+    const scoreHistory = trendAttempts.slice(0, 8).reverse();
     const scorePercentForAttempt = (attempt: CbtAttempt) => {
       const attemptMaxScore =
         attempt.questionResults.length * attempt.marksPerCorrect;
@@ -2238,7 +2245,10 @@ export function CbtPractice({
           <div className="cbt-result-section-heading">
             <div>
               <h2 id="cbt-performance-title">Performance Comparison</h2>
-              <p>Compared with your other attempts on this paper.</p>
+              <p>
+                Personal best and average are for this paper; the trend includes
+                your recent tests.
+              </p>
             </div>
           </div>
           <div className="cbt-result-comparison-grid">
@@ -2271,22 +2281,24 @@ export function CbtPractice({
           <div className="cbt-result-score-history">
             <h3>Score Trend</h3>
             {scoreHistory.length > 1 ? (
-              <div aria-label="Scores from your recent attempts" className="cbt-result-chart">
-                {scoreHistory.map((attempt) => {
+              <div aria-label="Normalized scores from your recent tests" className="cbt-result-chart">
+                {scoreHistory.map((attempt, index) => {
                   const percent = scorePercentForAttempt(attempt);
                   return (
                     <div className="cbt-result-chart-column" key={attempt.id}>
-                      <strong>{attempt.score}</strong>
+                      <strong>{Math.round(percent)}%</strong>
                       <div className="cbt-result-chart-track">
                         <span style={{ height: `${Math.max(4, percent)}%` }} />
                       </div>
-                      <small>Attempt {comparisonAttempts.indexOf(attempt) + 1}</small>
+                      <small title={`${attempt.paperName} · ${formatAttemptDate(attempt.attemptedOn)}`}>
+                        Test {index + 1}
+                      </small>
                     </div>
                   );
                 })}
               </div>
             ) : (
-              <p>Your score trend will appear after another attempt on this paper.</p>
+              <p>Your score trend will appear after another practice test.</p>
             )}
           </div>
         </section>
