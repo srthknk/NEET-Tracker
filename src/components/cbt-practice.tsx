@@ -60,7 +60,15 @@ import {
 import { downloadCbtResultPdf } from "@/lib/cbt-result-pdf";
 
 type CbtAction = Extract<TrackerAction, { type: "save-cbt-attempt" }>;
-type View = "library" | "setup" | "import" | "review" | "attempt" | "result";
+type View =
+  | "library"
+  | "setup"
+  | "import"
+  | "review"
+  | "instructions"
+  | "test-details"
+  | "attempt"
+  | "result";
 type PaperFileKind = "questions" | "answerKey";
 type UploadDraft = {
   file: File | null;
@@ -384,6 +392,7 @@ export function CbtPractice({
   const [attemptDate, setAttemptDate] = useState(today);
   const [showSubmitConfirmation, setShowSubmitConfirmation] = useState(false);
   const [showExitConfirmation, setShowExitConfirmation] = useState(false);
+  const [hasReadDeclaration, setHasReadDeclaration] = useState(false);
   const [hasPausedAttempt, setHasPausedAttempt] = useState(false);
   const [result, setResult] = useState<CbtAttempt | null>(null);
   const [resultSubjectFilter, setResultSubjectFilter] =
@@ -909,13 +918,28 @@ export function CbtPractice({
     setTimeSpent({});
     setAttemptDate(today);
     setRemainingSeconds(paper.durationMinutes * 60);
-    timerDeadline.current = timerDeadlineAfter(paper.durationMinutes * 60);
+    timerDeadline.current = 0;
     submitStarted.current = false;
     setResult(null);
     setPendingSave(null);
     setResultSaved(false);
     setShowExitConfirmation(false);
+    setHasReadDeclaration(false);
     setHasPausedAttempt(false);
+    setIsFullscreen(false);
+    setView("instructions");
+  }
+
+  function beginPaperAttempt() {
+    if (!activePaper || !hasReadDeclaration) {
+      return;
+    }
+    setAttemptDate(today);
+    setRemainingSeconds(activePaper.durationMinutes * 60);
+    timerDeadline.current = timerDeadlineAfter(activePaper.durationMinutes * 60);
+    submitStarted.current = false;
+    intentionallyExitingFullscreen.current = false;
+    wasHiddenDuringAttempt.current = false;
     setIsFullscreen(true);
     requestExamFullscreen();
     setView("attempt");
@@ -1147,7 +1171,7 @@ export function CbtPractice({
         chooseAnswer(answerOptions[answerIndex]);
       } else if (event.key === "Escape" && isFullscreen) {
         event.preventDefault();
-        setIsFullscreen(false);
+        openExitConfirmation();
       } else if (event.key === "ArrowRight") {
         event.preventDefault();
         goToQuestion(questionIndex + 1);
@@ -1167,6 +1191,7 @@ export function CbtPractice({
     currentQuestion,
     goToQuestion,
     isFullscreen,
+    openExitConfirmation,
     questionIndex,
     toggleMarked,
     view,
@@ -1276,6 +1301,259 @@ export function CbtPractice({
       ),
     [attempts, papers],
   );
+
+  if (
+    (view === "instructions" || view === "test-details") &&
+    activePaper
+  ) {
+    const subjectCounts = activePaper.questions.reduce<
+      Partial<Record<Exclude<ResultSubjectFilter, "All">, number>>
+    >((counts, question) => {
+      const subject = getResultSubject(question.subject);
+      counts[subject] = (counts[subject] ?? 0) + 1;
+      return counts;
+    }, {});
+    const syllabusBreakdown = (
+      ["Physics", "Chemistry", "Biology", "Other"] as const
+    ).flatMap((subject) =>
+      subjectCounts[subject]
+        ? [{ subject, count: subjectCounts[subject] }]
+        : [],
+    );
+    const maxMarks = activePaper.questions.length * activePaper.marksPerCorrect;
+    const negativeMarking =
+      activePaper.negativeMarksPerWrong > 0
+        ? `${activePaper.negativeMarksPerWrong} mark${activePaper.negativeMarksPerWrong === 1 ? "" : "s"} deducted for each incorrect answer`
+        : "There is no penalty for an incorrect answer";
+
+    return (
+      <section
+        aria-labelledby="cbt-instructions-title"
+        className="cbt-instructions-page"
+      >
+        <div className="cbt-instructions-card">
+          <header className="cbt-instructions-header">
+            <p className="eyebrow">
+              {view === "instructions" ? "Step 1 of 2" : "Step 2 of 2"}
+              {" · "}{activePaper.title}
+            </p>
+            <h1 id="cbt-instructions-title">
+              {view === "instructions" ? "GENERAL INSTRUCTIONS" : "TEST DETAILS"}
+            </h1>
+            <p>
+              Read the instructions for this practice test before you begin.
+              Your timer starts only after you accept the declaration.
+            </p>
+          </header>
+
+          {view === "instructions" ? (
+            <div className="cbt-general-instructions">
+              <h2>Please read the instructions carefully</h2>
+              <ol>
+                <li>
+                  <strong>Question paper pattern:</strong> This paper contains{" "}
+                  {activePaper.questions.length} compulsory questions.
+                </li>
+                <li>
+                  <strong>Examination duration:</strong> You have{" "}
+                  {activePaper.durationMinutes} minutes to complete the test.
+                </li>
+                <li>
+                  <strong>Question format:</strong> Each question has one
+                  correct response. Select the option you consider correct.
+                </li>
+                <li>
+                  <strong>Marking scheme:</strong> A correct answer earns{" "}
+                  {activePaper.marksPerCorrect} marks; {negativeMarking}.
+                  The maximum score is {maxMarks} marks.
+                </li>
+              </ol>
+
+              <section
+                aria-label="Syllabus and question distribution"
+                className="cbt-instruction-syllabus"
+              >
+                <h2>Question distribution</h2>
+                <div>
+                  {syllabusBreakdown.map(({ subject, count }) => (
+                    <article key={subject}>
+                      <strong>{subject}</strong>
+                      <span>
+                        {count} {count === 1 ? "question" : "questions"}
+                      </span>
+                    </article>
+                  ))}
+                </div>
+              </section>
+            </div>
+          ) : (
+            <div
+              aria-label="Detailed test instructions"
+              className="cbt-instruction-scroll"
+              tabIndex={0}
+            >
+              <section className="cbt-instruction-section">
+                <h2>Test details</h2>
+                <ul>
+                  <li>
+                    This test has {activePaper.questions.length} questions and
+                    a time limit of {activePaper.durationMinutes} minutes.
+                  </li>
+                  <li>
+                    Each correct response is worth {activePaper.marksPerCorrect}{" "}
+                    marks; {negativeMarking}. Maximum score: {maxMarks}.
+                  </li>
+                  <li>
+                    The question distribution is{" "}
+                    {syllabusBreakdown
+                      .map(({ subject, count }) => `${subject} (${count})`)
+                      .join(", ")}.
+                  </li>
+                </ul>
+              </section>
+
+              <section className="cbt-instruction-section">
+                <h2>Timer and test window</h2>
+                <ul>
+                  <li>
+                    The countdown begins when you start and the test submits
+                    automatically when the time reaches zero.
+                  </li>
+                  <li>
+                    The test opens in full screen where your browser supports
+                    it. If you leave full screen or switch away, you will be
+                    asked whether to continue or leave the test.
+                  </li>
+                  <li>
+                    Leaving pauses this attempt without saving a result. You
+                    can resume it from the practice library.
+                  </li>
+                </ul>
+              </section>
+
+              <section className="cbt-instruction-section">
+                <h2>Question palette</h2>
+                <p>
+                  Use the palette to jump to a question. Its color indicates the
+                  current response status:
+                </p>
+                <ul className="cbt-instruction-status-list">
+                  <li>
+                    <span className="cbt-instruction-status is-unvisited">1</span>
+                    <span>Not visited</span>
+                  </li>
+                  <li>
+                    <span className="cbt-instruction-status is-unanswered">2</span>
+                    <span>Visited, not answered</span>
+                  </li>
+                  <li>
+                    <span className="cbt-instruction-status is-answered">3</span>
+                    <span>Answered</span>
+                  </li>
+                  <li>
+                    <span className="cbt-instruction-status is-marked">4</span>
+                    <span>Marked for review</span>
+                  </li>
+                </ul>
+              </section>
+
+              <section className="cbt-instruction-section">
+                <h2>Answering questions</h2>
+                <ul>
+                  <li>
+                    Select an option to record your response. Use{" "}
+                    <strong>Save &amp; Next</strong> to move to the next
+                    question, or choose a question from the palette.
+                  </li>
+                  <li>
+                    Use <strong>Mark for Review &amp; Next</strong> to flag a
+                    question and continue. You can return to it later.
+                  </li>
+                  <li>
+                    Use <strong>Clear Response</strong> to remove your selected
+                    option.
+                  </li>
+                </ul>
+              </section>
+
+              <section className="cbt-instruction-section">
+                <h2>Submitting the test</h2>
+                <p>
+                  Choose <strong>Submit Test</strong> from the question
+                  palette when you are ready. You will see a confirmation
+                  before the result is saved to your tracker.
+                </p>
+              </section>
+
+              <section
+                aria-labelledby="cbt-declaration-title"
+                className="cbt-instruction-declaration"
+              >
+                <h2 id="cbt-declaration-title">Declaration</h2>
+                <label>
+                  <input
+                    checked={hasReadDeclaration}
+                    onChange={(event) =>
+                      setHasReadDeclaration(event.target.checked)
+                    }
+                    type="checkbox"
+                  />
+                  <span>
+                    I have read and understood these instructions, checked the
+                    test duration and marking scheme, and am ready to begin
+                    this practice test.
+                  </span>
+                </label>
+              </section>
+            </div>
+          )}
+
+          <footer className="cbt-instructions-actions">
+            {view === "instructions" ? (
+              <>
+                <button
+                  className="cbt-secondary-button"
+                  onClick={() => setView("library")}
+                  type="button"
+                >
+                  <ArrowLeft size={16} />
+                  Practice library
+                </button>
+                <button
+                  className="cbt-next-button"
+                  onClick={() => setView("test-details")}
+                  type="button"
+                >
+                  Read test details
+                  <ArrowRight size={16} />
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  className="cbt-secondary-button"
+                  onClick={() => setView("instructions")}
+                  type="button"
+                >
+                  <ArrowLeft size={16} />
+                  Back
+                </button>
+                <button
+                  className="cbt-submit-button"
+                  disabled={!hasReadDeclaration}
+                  onClick={beginPaperAttempt}
+                  type="button"
+                >
+                  I Agree &amp; Start Test
+                  <ArrowRight size={16} />
+                </button>
+              </>
+            )}
+          </footer>
+        </div>
+      </section>
+    );
+  }
 
   if (view === "attempt" && activePaper && currentQuestion) {
     const answeredCount = activePaper.questions.filter(

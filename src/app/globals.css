@@ -1955,6 +1955,258 @@ a {
   flex: 0 0 auto;
 }
 
+.cbt-instructions-page {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  margin: 0 auto;
+  padding: 0.75rem 0;
+}
+
+.cbt-instructions-card {
+  display: flex;
+  width: min(100%, 1120px);
+  max-height: calc(100dvh - 1.5rem);
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid #dfe4eb;
+  border-radius: 0.9rem;
+  background: white;
+  box-shadow: 0 14px 36px #15274412;
+}
+
+.cbt-instructions-header {
+  flex: 0 0 auto;
+  border-bottom: 1px solid #e5e8ef;
+  padding: 1.2rem clamp(1rem, 3vw, 2rem);
+  text-align: center;
+}
+
+.cbt-instructions-header .eyebrow {
+  margin: 0 0 0.35rem;
+  color: #64728a;
+  font-size: 0.72rem;
+  font-weight: 750;
+}
+
+.cbt-instructions-header h1 {
+  margin: 0;
+  color: var(--navy);
+  font-size: clamp(1.2rem, 2.4vw, 1.65rem);
+  letter-spacing: 0.015em;
+}
+
+.cbt-instructions-header > p:last-child {
+  max-width: 46rem;
+  margin: 0.45rem auto 0;
+  color: var(--muted);
+  font-size: 0.86rem;
+  line-height: 1.5;
+}
+
+.cbt-general-instructions {
+  overflow-y: auto;
+  padding: clamp(1rem, 3vw, 2rem);
+}
+
+.cbt-general-instructions > h2 {
+  margin: 0 0 1.25rem;
+  color: #263247;
+  font-size: 1.1rem;
+  text-align: center;
+}
+
+.cbt-general-instructions > ol {
+  display: grid;
+  gap: 0.8rem;
+  margin: 0;
+  padding-left: 1.55rem;
+  color: #263247;
+  font-size: clamp(0.9rem, 1.5vw, 1.05rem);
+  line-height: 1.6;
+}
+
+.cbt-general-instructions > ol li {
+  padding-left: 0.15rem;
+}
+
+.cbt-general-instructions strong,
+.cbt-instruction-section strong {
+  color: #17243b;
+}
+
+.cbt-instruction-syllabus {
+  margin-top: 1.7rem;
+  border-top: 1px solid #e7eaf0;
+  padding-top: 1.1rem;
+}
+
+.cbt-instruction-syllabus h2 {
+  margin: 0 0 0.8rem;
+  color: #263247;
+  font-size: 0.98rem;
+}
+
+.cbt-instruction-syllabus > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 0.65rem;
+}
+
+.cbt-instruction-syllabus article {
+  display: grid;
+  gap: 0.15rem;
+  border: 1px solid #e5e8ef;
+  border-radius: 0.65rem;
+  padding: 0.7rem 0.8rem;
+  background: #f8f9fc;
+}
+
+.cbt-instruction-syllabus article strong {
+  color: var(--navy);
+  font-size: 0.83rem;
+}
+
+.cbt-instruction-syllabus article span {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.cbt-instruction-scroll {
+  height: min(60vh, 680px);
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 1.2rem clamp(1rem, 3vw, 2rem);
+  scrollbar-gutter: stable;
+}
+
+.cbt-instruction-section {
+  border-bottom: 1px solid #e7eaf0;
+  padding: 0.15rem 0 1rem;
+}
+
+.cbt-instruction-section + .cbt-instruction-section {
+  padding-top: 1rem;
+}
+
+.cbt-instruction-section h2,
+.cbt-instruction-declaration h2 {
+  margin: 0 0 0.55rem;
+  color: var(--navy);
+  font-size: 1rem;
+}
+
+.cbt-instruction-section p,
+.cbt-instruction-section ul {
+  margin: 0;
+  color: #46546b;
+  font-size: 0.9rem;
+  line-height: 1.65;
+}
+
+.cbt-instruction-section ul {
+  display: grid;
+  gap: 0.38rem;
+  padding-left: 1.35rem;
+}
+
+.cbt-instruction-status-list {
+  grid-template-columns: repeat(auto-fit, minmax(205px, 1fr));
+  gap: 0.55rem !important;
+  padding: 0 !important;
+  list-style: none;
+}
+
+.cbt-instruction-status-list li {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-height: 2.55rem;
+  border: 1px solid #e7eaf0;
+  border-radius: 0.55rem;
+  padding: 0.4rem 0.55rem;
+  background: #fbfcfe;
+}
+
+.cbt-instruction-status {
+  display: grid;
+  width: 1.9rem;
+  height: 1.9rem;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 0.45rem;
+  color: white;
+  font-size: 0.74rem;
+  font-weight: 800;
+}
+
+.cbt-instruction-status.is-unvisited {
+  background: #94a3b8;
+}
+
+.cbt-instruction-status.is-unanswered {
+  background: #e11d48;
+}
+
+.cbt-instruction-status.is-answered {
+  background: #16a34a;
+}
+
+.cbt-instruction-status.is-marked {
+  background: #7c3aed;
+}
+
+.cbt-instruction-status-list li > span:last-child {
+  color: #46546b;
+  font-size: 0.82rem;
+}
+
+.cbt-instruction-declaration {
+  padding: 1.2rem 0 0.25rem;
+}
+
+.cbt-instruction-declaration h2 {
+  margin-bottom: 0.7rem;
+}
+
+.cbt-instruction-declaration label {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.7rem;
+  border: 1px solid #dce3ee;
+  border-radius: 0.7rem;
+  padding: 0.85rem;
+  color: #35435a;
+  background: #f8f9fc;
+  font-size: 0.88rem;
+  line-height: 1.55;
+}
+
+.cbt-instruction-declaration input {
+  width: 1.1rem;
+  height: 1.1rem;
+  flex: 0 0 auto;
+  margin: 0.15rem 0 0;
+  accent-color: #5146e5;
+}
+
+.cbt-instructions-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 0.7rem;
+  border-top: 1px solid #e5e8ef;
+  padding: 0.85rem clamp(1rem, 3vw, 2rem);
+  background: white;
+}
+
+.cbt-instructions-actions .cbt-submit-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.48;
+}
+
 .cbt-paper-library {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 28rem), 1fr));
@@ -5369,6 +5621,25 @@ a {
 
   .cbt-paused-attempt .primary-button {
     width: 100%;
+  }
+
+  .cbt-instructions-card {
+    max-height: calc(100dvh - 1rem);
+  }
+
+  .cbt-instruction-scroll {
+    height: min(58vh, 560px);
+  }
+
+  .cbt-instructions-actions {
+    align-items: stretch;
+  }
+
+  .cbt-instructions-actions button {
+    flex: 1;
+    padding-right: 0.55rem;
+    padding-left: 0.55rem;
+    font-size: 0.7rem;
   }
 
   .cbt-exam-title strong {
