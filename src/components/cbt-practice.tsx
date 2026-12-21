@@ -1647,51 +1647,53 @@ export function CbtPractice({
                 <h1>Question {currentQuestion.number}</h1>
                 <p>{currentQuestion.subject}</p>
               </div>
-              <span className={`cbt-question-status is-${statusClass}`}>
-                {answers[currentQuestion.id]
-                  ? `Answered ${answers[currentQuestion.id]}`
-                  : markedQuestions[currentQuestion.id]
-                    ? "Marked for review"
-                    : visitedQuestions[currentQuestion.id]
-                      ? "Not answered"
-                      : "Not visited"}
-              </span>
+              <div className="cbt-question-toolbar-tools">
+                <div aria-label="Question image zoom controls" className="cbt-image-zoom-controls">
+                  <button
+                    aria-label="Zoom out"
+                    disabled={questionImageZoom <= 1}
+                    onClick={() =>
+                      setQuestionImageZoom((scale) => Math.max(1, Number((scale - 0.1).toFixed(1))))
+                    }
+                    title="Zoom out"
+                    type="button"
+                  >
+                    <Minus size={16} />
+                  </button>
+                  <span>{Math.round(questionImageZoom * 100)}%</span>
+                  <button
+                    aria-label="Zoom in"
+                    disabled={questionImageZoom >= 3}
+                    onClick={() =>
+                      setQuestionImageZoom((scale) => Math.min(3, Number((scale + 0.2).toFixed(1))))
+                    }
+                    title="Zoom in"
+                    type="button"
+                  >
+                    <Plus size={16} />
+                  </button>
+                  <button
+                    className="cbt-image-zoom-fit"
+                    disabled={questionImageZoom === 1}
+                    onClick={() => setQuestionImageZoom(1)}
+                    type="button"
+                  >
+                    Fit
+                  </button>
+                </div>
+                <span className={`cbt-question-status is-${statusClass}`}>
+                  {answers[currentQuestion.id]
+                    ? `Answered ${answers[currentQuestion.id]}`
+                    : markedQuestions[currentQuestion.id]
+                      ? "Marked for review"
+                      : visitedQuestions[currentQuestion.id]
+                        ? "Not answered"
+                        : "Not visited"}
+                </span>
+              </div>
             </div>
 
             <div className="cbt-question-image-scroller">
-              <div aria-label="Question image zoom controls" className="cbt-image-zoom-controls">
-                <button
-                  aria-label="Zoom out"
-                  disabled={questionImageZoom <= 1}
-                  onClick={() =>
-                    setQuestionImageZoom((scale) => Math.max(1, Number((scale - 0.1).toFixed(1))))
-                  }
-                  title="Zoom out"
-                  type="button"
-                >
-                  <Minus size={16} />
-                </button>
-                <span>{Math.round(questionImageZoom * 100)}%</span>
-                <button
-                  aria-label="Zoom in"
-                  disabled={questionImageZoom >= 3}
-                  onClick={() =>
-                    setQuestionImageZoom((scale) => Math.min(3, Number((scale + 0.2).toFixed(1))))
-                  }
-                  title="Zoom in"
-                  type="button"
-                >
-                  <Plus size={16} />
-                </button>
-                <button
-                  className="cbt-image-zoom-fit"
-                  disabled={questionImageZoom === 1}
-                  onClick={() => setQuestionImageZoom(1)}
-                  type="button"
-                >
-                  Fit
-                </button>
-              </div>
               <BlobImage
                 alt={`Question ${currentQuestion.number}, including its original options and diagrams`}
                 blob={currentQuestion.image}

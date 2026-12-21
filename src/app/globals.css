@@ -3644,6 +3644,14 @@ a {
   font-size: 0.72rem;
 }
 
+.cbt-question-toolbar-tools {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.32rem;
+}
+
 .cbt-question-status {
   border-radius: 999px;
   padding: 0.32rem 0.55rem;
@@ -3677,10 +3685,6 @@ a {
 }
 
 .cbt-image-zoom-controls {
-  position: absolute;
-  z-index: 2;
-  top: 0.5rem;
-  right: clamp(1.3rem, 3.3vw, 2.3rem);
   display: flex;
   align-items: center;
   gap: 0.3rem;
