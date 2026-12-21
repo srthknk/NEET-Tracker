@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createCbtResultPdf } from "../src/lib/cbt-result-pdf.ts";
 
-test("creates a downloadable report PDF with summary and question-level pages", async () => {
+test("creates a report with question responses and a compact final answer-key summary", async () => {
   const attempt = {
     id: "attempt-1",
     paperId: "paper-1",
@@ -61,5 +61,49 @@ test("creates a downloadable report PDF with summary and question-level pages", 
   assert.match(content, /Custom test/);
   assert.match(content, /Biology: Q1-3/);
   assert.match(content, /Detailed question responses/);
-  assert.equal(pdf.getNumberOfPages(), 2);
+  assert.match(content, /Answer key summary/);
+  assert.match(content, /Q1: A/);
+  assert.doesNotMatch(content, /CHAPTERS COVERED/);
+  assert.equal(pdf.getNumberOfPages(), 3);
+});
+
+test("includes configured chapters in the result PDF when present", async () => {
+  const pdf = await createCbtResultPdf({
+    candidateName: "Sarthak",
+    testType: "part-test",
+    attempt: {
+      id: "attempt-2",
+      paperId: "paper-2",
+      paperName: "Physics Part Test",
+      attemptedOn: "2026-12-20",
+      timeLimitSeconds: 1800,
+      timeTakenSeconds: 900,
+      marksPerCorrect: 4,
+      negativeMarksPerWrong: 1,
+      correctCount: 1,
+      incorrectCount: 0,
+      skippedCount: 0,
+      negativeMarks: 0,
+      score: 4,
+      chapterNamesBySubject: {
+        Physics: "Laws of Motion\nWork and Energy",
+      },
+      questionResults: [
+        {
+          questionId: "q1",
+          questionNumber: 1,
+          subject: "Physics",
+          selectedAnswer: "B",
+          correctAnswer: "B",
+          timeSpentSeconds: 25,
+          markedForReview: false,
+        },
+      ],
+      createdAt: "2026-12-20T12:00:00.000Z",
+    },
+  });
+  const content = new TextDecoder().decode(pdf.output("arraybuffer"));
+
+  assert.match(content, /CHAPTERS/);
+  assert.match(content, /Physics chapters: Laws of Motion, Work and Energy/);
 });

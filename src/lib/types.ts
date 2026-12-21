@@ -89,6 +89,7 @@ export type CbtAttempt = {
   paperId: string;
   paperName: string;
   testType?: CbtTestType;
+  chapterNamesBySubject?: Partial<Record<PracticeSubject, string>>;
   attemptedOn: string;
   timeLimitSeconds: number;
   timeTakenSeconds: number;
@@ -184,6 +185,7 @@ export type TrackerAction =
       paperId: string;
       paperName: string;
       testType?: CbtTestType;
+      chapterNamesBySubject?: Partial<Record<PracticeSubject, string>>;
       attemptedOn: string;
       timeLimitSeconds: number;
       timeTakenSeconds: number;

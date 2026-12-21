@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   ArrowRight,
   BookOpen,
+  CalendarDays,
   Check,
   Clock3,
   FileDown,
@@ -370,6 +371,8 @@ export function CbtPractice({
   const [testType, setTestType] = useState<PracticeTestType | null>(null);
   const [subjectRanges, setSubjectRanges] = useState<SubjectQuestionRange[]>([]);
   const [paperTitle, setPaperTitle] = useState("");
+  const [chapterNamesDraft, setChapterNamesDraft] =
+    useState<Partial<Record<PracticeSubject, string>>>({});
   const [durationDraft, setDurationDraft] = useState("180");
   const [marksDraft, setMarksDraft] = useState("4");
   const [negativeDraft, setNegativeDraft] = useState("1");
@@ -622,6 +625,7 @@ export function CbtPractice({
         id: crypto.randomUUID(),
       }));
       setQuestions(draftQuestions);
+      setChapterNamesDraft({});
       if (testType === "part-test" || testType === "custom") {
         const questionNumbers = draftQuestions.map((question) => question.number);
         setSubjectRanges([
@@ -653,6 +657,11 @@ export function CbtPractice({
   const subjectMapping = useMemo(
     () => applyQuestionSubjectRanges(questions, subjectRanges),
     [questions, subjectRanges],
+  );
+  const chapterSubjects = subjectNames.filter((subject) =>
+    (isExplicitSubjectMapping ? subjectMapping.questions : questions).some(
+      (question) => question.subject === subject,
+    ),
   );
   const mappedQuestionSubjects = useMemo(
     () =>
@@ -830,6 +839,18 @@ export function CbtPractice({
           question.subject ? [{ ...question, subject: question.subject }] : [],
         )
       : questions;
+    const subjectsInPaper = new Set(
+      questionsToSave.map((question) => question.subject),
+    );
+    const chapterNamesBySubject = subjectNames.reduce<
+      Partial<Record<PracticeSubject, string>>
+    >((chapters, subject) => {
+      const chapterNames = chapterNamesDraft[subject]?.trim();
+      if (subjectsInPaper.has(subject) && chapterNames) {
+        chapters[subject] = chapterNames;
+      }
+      return chapters;
+    }, {});
     const paper: PracticePaper = {
       id: crypto.randomUUID(),
       title: paperTitle.trim(),
@@ -837,6 +858,9 @@ export function CbtPractice({
       durationMinutes,
       marksPerCorrect,
       negativeMarksPerWrong,
+      ...(Object.keys(chapterNamesBySubject).length > 0
+        ? { chapterNamesBySubject }
+        : {}),
       answerKeyVerification: {
         verified: true,
         method: "system",
@@ -857,6 +881,7 @@ export function CbtPractice({
       setAnswerUpload(emptyUpload());
       setQuestions([]);
       setSubjectRanges([]);
+      setChapterNamesDraft({});
       setTestType(null);
       setView("library");
     } catch (saveError) {
@@ -1011,6 +1036,9 @@ export function CbtPractice({
       paperId: activePaper.id,
       paperName: activePaper.title,
       testType: activePaper.testType,
+      ...(activePaper.chapterNamesBySubject
+        ? { chapterNamesBySubject: activePaper.chapterNamesBySubject }
+        : {}),
       attemptedOn: attemptDate,
       timeLimitSeconds,
       timeTakenSeconds,
@@ -1030,6 +1058,9 @@ export function CbtPractice({
       paperId: activePaper.id,
       paperName: activePaper.title,
       testType: activePaper.testType,
+      ...(activePaper.chapterNamesBySubject
+        ? { chapterNamesBySubject: activePaper.chapterNamesBySubject }
+        : {}),
       attemptedOn: attempt.attemptedOn,
       timeLimitSeconds: attempt.timeLimitSeconds,
       timeTakenSeconds: attempt.timeTakenSeconds,
@@ -1900,6 +1931,10 @@ export function CbtPractice({
   if (view === "result" && result) {
     const totalQuestions = result.questionResults.length;
     const maxScore = totalQuestions * result.marksPerCorrect;
+    const chapterEntries = subjectNames.flatMap((subject) => {
+      const chapters = result.chapterNamesBySubject?.[subject]?.trim();
+      return chapters ? [{ subject, chapters }] : [];
+    });
     const attemptedCount = result.correctCount + result.incorrectCount;
     const accuracy =
       attemptedCount > 0
@@ -2147,6 +2182,20 @@ export function CbtPractice({
             ))}
           </div>
         </section>
+
+        {chapterEntries.length > 0 && (
+          <section aria-labelledby="cbt-result-chapters-title" className="cbt-result-chapters">
+            <h2 id="cbt-result-chapters-title">Chapters covered</h2>
+            <div>
+              {chapterEntries.map(({ subject, chapters }) => (
+                <article key={subject}>
+                  <strong>{subject}</strong>
+                  <p>{chapters}</p>
+                </article>
+              ))}
+            </div>
+          </section>
+        )}
 
         <section className="cbt-subject-results" id="cbt-subject-results">
           <div className="cbt-result-section-heading">
@@ -2666,6 +2715,34 @@ export function CbtPractice({
           </label>
         </div>
 
+        {isExplicitSubjectMapping && chapterSubjects.length > 0 && (
+          <section aria-labelledby="cbt-chapter-names-title" className="cbt-chapter-inputs">
+            <div>
+              <h3 id="cbt-chapter-names-title">Chapters covered (optional)</h3>
+              <p>Enter chapter names for each subject. Leave any field blank if it does not apply.</p>
+            </div>
+            <div className="cbt-chapter-input-grid">
+              {chapterSubjects.map((subject) => (
+                <label className="field" key={subject}>
+                  {subject} chapters
+                  <textarea
+                    maxLength={180}
+                    onChange={(event) =>
+                      setChapterNamesDraft((current) => ({
+                        ...current,
+                        [subject]: event.target.value,
+                      }))
+                    }
+                    placeholder="Optional; separate multiple chapters with commas or new lines"
+                    rows={2}
+                    value={chapterNamesDraft[subject] ?? ""}
+                  />
+                </label>
+              ))}
+            </div>
+          </section>
+        )}
+
         <div className="cbt-question-review-toolbar">
           <div>
             <strong>{visibleReviewQuestions.filtered.length}</strong> questions
@@ -2808,6 +2885,7 @@ export function CbtPractice({
             setError("");
             setTestType(null);
             setSubjectRanges([]);
+            setChapterNamesDraft({});
             setView("setup");
           }}
           type="button"
@@ -2944,6 +3022,10 @@ export function CbtPractice({
           <div className="cbt-attempt-card-grid">
             {recentAttempts.slice(0, 20).map((attempt) => {
               const testTypeLabel = getAttemptTestTypeLabel(attempt, papers);
+              const testType =
+                attempt.testType ??
+                papers.find((paper) => paper.id === attempt.paperId)?.testType ??
+                "legacy";
               return (
                 <button
                   aria-label={`View ${attempt.paperName} result, ${testTypeLabel}, ${attempt.score} marks`}
@@ -2953,25 +3035,35 @@ export function CbtPractice({
                   type="button"
                 >
                   <span className="cbt-attempt-card-heading">
-                    <span>
-                      <small>{formatAttemptDate(attempt.attemptedOn)}</small>
-                      <small className="cbt-attempt-card-type">
+                    <span className="cbt-attempt-card-date-type">
+                      <span className="cbt-attempt-card-date">
+                        <CalendarDays aria-hidden="true" size={17} />
+                        {formatAttemptDate(attempt.attemptedOn)}
+                      </span>
+                      <span aria-hidden="true" className="cbt-attempt-card-divider" />
+                      <span className={`cbt-attempt-card-type is-${testType}`}>
+                        <span className="cbt-attempt-card-type-check">
+                          <Check aria-hidden="true" size={12} />
+                        </span>
                         {testTypeLabel}
-                      </small>
-                      <strong>{attempt.paperName}</strong>
+                      </span>
                     </span>
                     <span className="cbt-attempt-card-score">
                       {attempt.score}
-                      <small>/{attempt.questionResults.length * attempt.marksPerCorrect}</small>
+                      <small> / {attempt.questionResults.length * attempt.marksPerCorrect}</small>
                     </span>
                   </span>
+                  <strong className="cbt-attempt-card-title">{attempt.paperName}</strong>
                   <span className="cbt-attempt-card-stats">
                     <span><strong>{attempt.correctCount}</strong> correct</span>
                     <span><strong>{attempt.incorrectCount}</strong> incorrect</span>
                     <span><strong>{attempt.skippedCount}</strong> skipped</span>
                   </span>
                   <span className="cbt-attempt-card-footer">
-                    <span>Finished in {formatAttemptDuration(attempt.timeTakenSeconds)}</span>
+                    <span>
+                      <Clock3 aria-hidden="true" size={16} />
+                      Finished in {formatAttemptDuration(attempt.timeTakenSeconds)}
+                    </span>
                     <span>View result <ArrowRight size={14} /></span>
                   </span>
                 </button>

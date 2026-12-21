@@ -1322,7 +1322,7 @@ Q4. D`}</pre>
         </section>
 
         <footer className="page-footer">
-          NEET Tracker · Class 12 Physics · {isSaving ? "Saving…" : "All changes saved"}
+          NEET Tracker · Class 12 Physics · Version 2.3  {isSaving ? "Saving…" : "All changes saved"}
         </footer>
         </div>
 

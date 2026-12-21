@@ -51,6 +51,16 @@ const cbtQuestionResultSchema = z.object({
   timeSpentSeconds: z.number().int().min(0).max(10_800),
   markedForReview: z.boolean(),
 });
+const cbtChapterNamesSchema = z
+  .object({
+    Physics: z.string().trim().max(180).optional(),
+    Chemistry: z.string().trim().max(180).optional(),
+    Biology: z.string().trim().max(180).optional(),
+    Botany: z.string().trim().max(180).optional(),
+    Zoology: z.string().trim().max(180).optional(),
+    Other: z.string().trim().max(180).optional(),
+  })
+  .partial();
 
 const actionSchema = z.union([
   z.object({
@@ -111,6 +121,7 @@ const actionSchema = z.union([
     paperId: z.string().uuid(),
     paperName: z.string().trim().min(1).max(120),
     testType: z.enum(["part-test", "custom", "full-syllabus"]).optional(),
+    chapterNamesBySubject: cbtChapterNamesSchema.optional(),
     attemptedOn: z.iso.date(),
     timeLimitSeconds: z.number().int().min(60).max(10_800),
     timeTakenSeconds: z.number().int().min(0).max(10_800),

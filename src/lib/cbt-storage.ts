@@ -29,6 +29,7 @@ export type PracticePaper = {
   durationMinutes: number;
   marksPerCorrect: number;
   negativeMarksPerWrong: number;
+  chapterNamesBySubject?: Partial<Record<PracticeSubject, string>>;
   answerKeyVerification?: PracticePaperAnswerVerification;
   questions: PracticeQuestion[];
   createdAt: string;

@@ -300,7 +300,6 @@ function drawQuestionTableHeader(doc: JsPDF, y: number) {
     { label: "Q No.", width: 24 },
     { label: "Subject", width: 52 },
     { label: "Your response", width: 40 },
-    { label: "Answer key", width: 38 },
     { label: "Result", width: 42 },
     { label: "Time spent", width: 38 },
     { label: "Review flag", width: 30 },
@@ -355,6 +354,13 @@ export async function createCbtResultPdf(data: CbtResultPdfData) {
         `${section.subject}: Q${getQuestionRanges(section.questionNumbers)} (${section.questionNumbers.length})`,
     )
     .join("   |   ");
+  const chapterCoverage = subjectOrder.flatMap((subject) => {
+    const chapters = attempt.chapterNamesBySubject?.[subject]?.trim();
+    return chapters
+      ? [`${subject} chapters: ${chapters.replace(/\s*\n\s*/g, ", ")}`]
+      : [];
+  });
+  const sectionTableHeight = 8 * (sections.length + 1);
   const testTypeLabel =
     data.testType === "full-syllabus"
       ? "Full syllabus"
@@ -401,21 +407,41 @@ export async function createCbtResultPdf(data: CbtResultPdfData) {
 
   doc.setFillColor(247, 249, 252);
   doc.setDrawColor(229, 233, 240);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(7.5);
   const coverageLines = doc.splitTextToSize(
-    sectionCoverage || "No subject information recorded.",
+    [
+      sectionCoverage || "No subject information recorded.",
+      ...chapterCoverage,
+    ].join("\n"),
     contentWidth - 8,
   );
-  const coverageHeight = Math.max(17, 10 + Math.min(coverageLines.length, 3) * 4);
+  const coverageHeight = Math.max(17, 10 + coverageLines.length * 4);
   doc.roundedRect(margin, y, contentWidth, coverageHeight, 2, 2, "FD");
   doc.setFont("helvetica", "bold");
   doc.setFontSize(6.5);
   doc.setTextColor(...muted);
-  doc.text("PAPER SYLLABUS / SUBJECT COVERAGE", margin + 4, y + 5);
+  doc.text(
+    chapterCoverage.length > 0
+      ? "PAPER SYLLABUS / SUBJECT COVERAGE / CHAPTERS"
+      : "PAPER SYLLABUS / SUBJECT COVERAGE",
+    margin + 4,
+    y + 5,
+  );
   doc.setFont("helvetica", "normal");
   doc.setFontSize(7.5);
   doc.setTextColor(...navy);
-  doc.text(coverageLines.slice(0, 3), margin + 4, y + 10);
+  doc.text(coverageLines, margin + 4, y + 10);
   y += coverageHeight + 4;
+
+  if (
+    y + 29 + 5 + 6 + sectionTableHeight >
+    doc.internal.pageSize.getHeight() - 20
+  ) {
+    doc.addPage();
+    drawContinuationHeader(doc, "Performance summary");
+    y = 30;
+  }
 
   const metricGap = 3;
   const metricWidth = (contentWidth - metricGap * 3) / 4;
@@ -469,7 +495,6 @@ export async function createCbtResultPdf(data: CbtResultPdfData) {
   doc.setFont("helvetica", "bold");
   doc.setFontSize(10);
   doc.setTextColor(...navy);
-  const sectionTableHeight = 8 * (sections.length + 1);
   if (
     y + 3 + sectionTableHeight >
     doc.internal.pageSize.getHeight() - 20
@@ -496,7 +521,6 @@ export async function createCbtResultPdf(data: CbtResultPdfData) {
     { width: 24 },
     { width: 52 },
     { width: 40 },
-    { width: 38 },
     { width: 42 },
     { width: 38 },
     { width: 30 },
@@ -525,7 +549,6 @@ export async function createCbtResultPdf(data: CbtResultPdfData) {
       String(question.questionNumber),
       question.subject,
       question.selectedAnswer ?? "Skipped",
-      question.correctAnswer,
       status,
       formatDuration(question.timeSpentSeconds),
       question.markedForReview ? "Flagged" : "-",
@@ -549,6 +572,24 @@ export async function createCbtResultPdf(data: CbtResultPdfData) {
     });
     questionTableY += 7;
   }
+
+  doc.addPage();
+  drawContinuationHeader(doc, "Answer key summary");
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8);
+  doc.setTextColor(...muted);
+  doc.text("Correct options by question number", margin, 32);
+  const answerKeySummary = sortedQuestions
+    .map((question) => `Q${question.questionNumber}: ${question.correctAnswer}`)
+    .join("   |   ");
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(7.5);
+  doc.setTextColor(...navy);
+  doc.text(
+    doc.splitTextToSize(answerKeySummary, contentWidth),
+    margin,
+    39,
+  );
 
   const pageCount = doc.getNumberOfPages();
   for (let pageNumber = 1; pageNumber <= pageCount; pageNumber += 1) {
