@@ -383,6 +383,8 @@ export function CbtPractice({
   const [remainingSeconds, setRemainingSeconds] = useState(0);
   const [attemptDate, setAttemptDate] = useState(today);
   const [showSubmitConfirmation, setShowSubmitConfirmation] = useState(false);
+  const [showExitConfirmation, setShowExitConfirmation] = useState(false);
+  const [hasPausedAttempt, setHasPausedAttempt] = useState(false);
   const [result, setResult] = useState<CbtAttempt | null>(null);
   const [resultSubjectFilter, setResultSubjectFilter] =
     useState<ResultSubjectFilter>("All");
@@ -403,6 +405,8 @@ export function CbtPractice({
     useState<VerifiedAnswerResult | null>(null);
   const timerDeadline = useRef(0);
   const submitStarted = useRef(false);
+  const intentionallyExitingFullscreen = useRef(false);
+  const wasHiddenDuringAttempt = useRef(false);
 
   useEffect(() => {
     let active = true;
@@ -432,6 +436,84 @@ export function CbtPractice({
       document.body.style.overflow = previousOverflow;
     };
   }, [isFullscreen]);
+
+  const openExitConfirmation = useCallback(() => {
+    if (showExitConfirmation) {
+      return;
+    }
+    const secondsLeft =
+      timerDeadline.current > 0
+        ? secondsUntil(timerDeadline.current)
+        : remainingSeconds;
+    timerDeadline.current = 0;
+    setShowSubmitConfirmation(false);
+    setRemainingSeconds(secondsLeft);
+    setShowExitConfirmation(true);
+  }, [remainingSeconds, showExitConfirmation]);
+
+  useEffect(() => {
+    if (view !== "attempt") {
+      return;
+    }
+
+    const handleFullscreenChange = () => {
+      if (
+        !document.fullscreenElement &&
+        !intentionallyExitingFullscreen.current
+      ) {
+        openExitConfirmation();
+      }
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "hidden") {
+        wasHiddenDuringAttempt.current = true;
+      } else if (wasHiddenDuringAttempt.current) {
+        wasHiddenDuringAttempt.current = false;
+        openExitConfirmation();
+      }
+    };
+
+    document.addEventListener("fullscreenchange", handleFullscreenChange);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      document.removeEventListener("fullscreenchange", handleFullscreenChange);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [openExitConfirmation, view]);
+
+  useEffect(() => {
+    if (view !== "attempt") {
+      return;
+    }
+
+    const warnBeforeClose = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warnBeforeClose);
+    return () => window.removeEventListener("beforeunload", warnBeforeClose);
+  }, [view]);
+
+  function requestExamFullscreen() {
+    setError("");
+    if (!document.documentElement.requestFullscreen) {
+      setError("Your browser does not support full-screen tests. The test will continue in immersive mode.");
+      return;
+    }
+
+    void document.documentElement.requestFullscreen().catch(() => {
+      setError("Full screen was blocked by your browser. The test will continue in immersive mode.");
+    });
+  }
+
+  function exitExamFullscreen() {
+    intentionallyExitingFullscreen.current = true;
+    if (document.fullscreenElement) {
+      void document.exitFullscreen().catch(() => {
+        setError("The browser could not exit full screen. Use your browser's full-screen control to leave it.");
+      });
+    }
+  }
 
   const updateUpload = useCallback(
     (kind: PaperFileKind, updater: (current: UploadDraft) => UploadDraft) => {
@@ -790,6 +872,15 @@ export function CbtPractice({
   }
 
   function startPaper(paper: PracticePaper) {
+    if (
+      hasPausedAttempt &&
+      activePaper &&
+      !window.confirm(
+        `Starting a new test will discard your paused attempt on "${activePaper.title}". Continue?`,
+      )
+    ) {
+      return;
+    }
     if (paper.answerKeyVerification?.verified !== true) {
       setLibraryError(
         "This paper has not passed the system answer-key check. Re-import it to check the key.",
@@ -805,6 +896,9 @@ export function CbtPractice({
       return;
     }
     setLibraryError("");
+    setError("");
+    intentionallyExitingFullscreen.current = false;
+    wasHiddenDuringAttempt.current = false;
     setActivePaper(paper);
     setQuestionIndex(0);
     setActiveSubject(getResultSubject(paper.questions[0].subject));
@@ -820,8 +914,33 @@ export function CbtPractice({
     setResult(null);
     setPendingSave(null);
     setResultSaved(false);
+    setShowExitConfirmation(false);
+    setHasPausedAttempt(false);
     setIsFullscreen(true);
+    requestExamFullscreen();
     setView("attempt");
+  }
+
+  function resumeAttempt() {
+    if (!activePaper) {
+      return;
+    }
+    intentionallyExitingFullscreen.current = false;
+    wasHiddenDuringAttempt.current = false;
+    timerDeadline.current = timerDeadlineAfter(remainingSeconds);
+    setShowExitConfirmation(false);
+    setHasPausedAttempt(false);
+    setIsFullscreen(true);
+    requestExamFullscreen();
+    setView("attempt");
+  }
+
+  function leaveAttempt() {
+    exitExamFullscreen();
+    setShowExitConfirmation(false);
+    setHasPausedAttempt(true);
+    setIsFullscreen(false);
+    setView("library");
   }
 
   const questionResults = useMemo<CbtQuestionResult[]>(
@@ -899,6 +1018,8 @@ export function CbtPractice({
     setResultSubjectFilter("All");
     setActiveResultSection("summary");
     setSelectedResultQuestionId(null);
+    setShowExitConfirmation(false);
+    exitExamFullscreen();
     setIsFullscreen(false);
     setView("result");
     const saved = await onSaveAttempt(action);
@@ -912,7 +1033,7 @@ export function CbtPractice({
   ]);
 
   useEffect(() => {
-    if (view !== "attempt" || !activePaper) {
+    if (view !== "attempt" || !activePaper || showExitConfirmation) {
       return;
     }
     const timerId = window.setInterval(() => {
@@ -932,13 +1053,13 @@ export function CbtPractice({
       }
     }, 1000);
     return () => window.clearInterval(timerId);
-  }, [activePaper, questionIndex, view]);
+  }, [activePaper, questionIndex, showExitConfirmation, view]);
 
   useEffect(() => {
-    if (view === "attempt" && remainingSeconds === 0) {
+    if (view === "attempt" && remainingSeconds === 0 && !showExitConfirmation) {
       void submitAttempt();
     }
-  }, [remainingSeconds, submitAttempt, view]);
+  }, [remainingSeconds, showExitConfirmation, submitAttempt, view]);
 
   const currentQuestion = activePaper?.questions[questionIndex] ?? null;
   const visibleQuestionIndexes = useMemo(() => {
@@ -1194,6 +1315,7 @@ export function CbtPractice({
         aria-label="CBT practice session"
         className={`cbt-exam${isFullscreen ? " is-fullscreen" : ""}`}
       >
+        {error && <div className="alert cbt-exam-alert" role="alert">{error}</div>}
         <header className="cbt-exam-header">
           <div className="cbt-exam-title">
             <div>
@@ -1217,13 +1339,13 @@ export function CbtPractice({
             Palette
           </button>
           <button
-            aria-label={isFullscreen ? "Exit full screen" : "Enter full screen"}
+            aria-label="Show test exit options"
             className="cbt-fullscreen-toggle"
-            onClick={() => setIsFullscreen((fullscreen) => !fullscreen)}
-            title={isFullscreen ? "Exit full screen" : "Enter full screen"}
+            onClick={openExitConfirmation}
+            title="Show test exit options"
             type="button"
           >
-            {isFullscreen ? <Minimize2 size={17} /> : <Maximize2 size={17} />}
+            <Minimize2 size={17} />
           </button>
         </header>
 
@@ -1453,6 +1575,39 @@ export function CbtPractice({
                   type="button"
                 >
                   Submit now
+                </button>
+              </div>
+            </section>
+          </div>
+        )}
+        {showExitConfirmation && (
+          <div className="cbt-dialog-backdrop">
+            <section
+              aria-labelledby="cbt-exit-title"
+              aria-modal="true"
+              className="cbt-submit-dialog cbt-exit-dialog"
+              role="dialog"
+            >
+              <h2 id="cbt-exit-title">You can’t close the test window</h2>
+              <p>
+                Your answers are kept and the test timer is paused. Continue the
+                test, or leave now and resume this attempt from the practice
+                library. Leaving will not save a result.
+              </p>
+              <div>
+                <button
+                  className="cbt-secondary-button"
+                  onClick={leaveAttempt}
+                  type="button"
+                >
+                  Leave test
+                </button>
+                <button
+                  className="cbt-submit-button"
+                  onClick={resumeAttempt}
+                  type="button"
+                >
+                  Continue test
                 </button>
               </div>
             </section>
@@ -2384,6 +2539,26 @@ export function CbtPractice({
 
       {libraryError && <div className="alert" role="alert">{libraryError}</div>}
       {error && <div className="alert" role="alert">{error}</div>}
+
+      {hasPausedAttempt && activePaper && (
+        <section aria-label="Paused test" className="cbt-paused-attempt">
+          <div>
+            <strong>Test paused: {activePaper.title}</strong>
+            <span>
+              Question {activePaper.questions[questionIndex]?.number ?? questionIndex + 1}
+              {" · "}{formatClock(remainingSeconds)} remaining · Not submitted
+            </span>
+          </div>
+          <button
+            className="primary-button"
+            onClick={resumeAttempt}
+            type="button"
+          >
+            <Maximize2 size={16} />
+            Resume test
+          </button>
+        </section>
+      )}
 
       <div className="cbt-library-note">
         <FileText aria-hidden="true" size={18} />
