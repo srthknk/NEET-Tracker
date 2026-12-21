@@ -69,6 +69,7 @@ export async function getTracker(): Promise<TrackerState> {
     scheduleTasks: tracker.scheduleTasks ?? [],
     testRecords: tracker.testRecords ?? [],
     cbtAttempts: tracker.cbtAttempts ?? [],
+    dailyLectureLimitEnabled: tracker.dailyLectureLimitEnabled !== false,
     chapters: tracker.chapters.map((chapter) => ({
       ...chapter,
       lectures: chapter.lectures.map((lecture) => ({
@@ -310,6 +311,17 @@ export async function updateTracker(
         },
       );
       break;
+
+    case "set-daily-lecture-limit": {
+      const tracker = await getTracker();
+      await updateIfCurrent(collection, tracker.revision, {
+        $set: {
+          dailyLectureLimitEnabled: action.enabled,
+          updatedAt,
+        },
+      });
+      break;
+    }
 
     case "add-schedule-task": {
       const tracker = await getTracker();

@@ -117,6 +117,7 @@ export function createSeedTracker(): TrackerState {
     scheduleTasks: [],
     testRecords: [],
     cbtAttempts: [],
+    dailyLectureLimitEnabled: true,
     unlockedChapterIds: [],
     revision: 0,
     updatedAt: new Date().toISOString(),

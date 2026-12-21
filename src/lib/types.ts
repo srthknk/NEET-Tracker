@@ -111,6 +111,7 @@ export type TrackerState = {
   scheduleTasks: ScheduleTask[];
   testRecords: TestRecord[];
   cbtAttempts: CbtAttempt[];
+  dailyLectureLimitEnabled?: boolean;
   unlockedChapterIds: string[];
   revision: number;
   updatedAt: string;
@@ -151,6 +152,10 @@ export type TrackerAction =
   | {
       type: "update-start-date";
       startDate: string;
+    }
+  | {
+      type: "set-daily-lecture-limit";
+      enabled: boolean;
     }
   | {
       type: "add-schedule-task";

@@ -290,6 +290,8 @@ export function TrackerDashboard({ displayName }: { displayName: string }) {
   const todayCompletedCount = tracker
     ? countLecturesCompletedOn(tracker, todayKey)
     : 0;
+  const dailyLectureLimitEnabled =
+    tracker?.dailyLectureLimitEnabled !== false;
 
   const todayLectures =
     tracker?.chapters.flatMap((chapter) =>
@@ -486,6 +488,25 @@ export function TrackerDashboard({ displayName }: { displayName: string }) {
                 <FileText aria-hidden="true" size={16} />
                 Expected PDF format
               </button>
+              <label className="profile-menu-setting">
+                <span>
+                  <strong>Daily lecture limit</strong>
+                  <small>Limit completions to 2 per day</small>
+                </span>
+                <input
+                  aria-label="Enable two-lecture daily limit"
+                  checked={dailyLectureLimitEnabled}
+                  disabled={isSaving}
+                  onChange={(event) =>
+                    void saveAction({
+                      type: "set-daily-lecture-limit",
+                      enabled: event.target.checked,
+                    })
+                  }
+                  role="switch"
+                  type="checkbox"
+                />
+              </label>
               <button
                 className="profile-menu-item"
                 onClick={() => void signOut()}
@@ -864,10 +885,16 @@ Q4. D`}</pre>
             <p className="today-label">Today’s checkpoint</p>
             <h2 className="today-title">{dayLabel}</h2>
             <p className="today-date">{todayDate}</p>
-            <p className="daily-limit-copy">
-              Daily limit: {todayCompletedCount} of 2 lectures completed
-            </p>
-            {todayCompletedCount >= 2 && (
+            {dailyLectureLimitEnabled ? (
+              <p className="daily-limit-copy">
+                Daily limit: {todayCompletedCount} of 2 lectures completed
+              </p>
+            ) : (
+              <p className="daily-limit-copy">
+                Daily lecture limit is off
+              </p>
+            )}
+            {dailyLectureLimitEnabled && todayCompletedCount >= 2 && (
               <p className="daily-limit-copy">
                 Limit reached. Your next lecture unlocks tomorrow.
               </p>
@@ -883,7 +910,8 @@ Q4. D`}</pre>
                       isSaving ||
                       (!lecture.completed &&
                         (isChapterLocked(tracker, chapter.id) ||
-                          todayCompletedCount >= 2 ||
+                          (dailyLectureLimitEnabled &&
+                            todayCompletedCount >= 2) ||
                           chapter.lectures.some(
                             (earlier) =>
                               earlier.number < lecture.number &&
@@ -1071,7 +1099,8 @@ Q4. D`}</pre>
                                 isSaving ||
                                 isLocked ||
                                 (!lecture.completed &&
-                                  (todayCompletedCount >= 2 ||
+                                  ((dailyLectureLimitEnabled &&
+                                    todayCompletedCount >= 2) ||
                                     chapter.lectures.some(
                                       (earlier) =>
                                         earlier.number < lecture.number &&

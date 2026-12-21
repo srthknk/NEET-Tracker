@@ -145,6 +145,7 @@ export function assertLectureCanBeCompleted(
   }
 
   if (
+    tracker.dailyLectureLimitEnabled !== false &&
     lecture.completedOn !== completedOn &&
     countLecturesCompletedOn(tracker, completedOn) >= DAILY_LECTURE_LIMIT
   ) {

@@ -89,6 +89,10 @@ const actionSchema = z.union([
     startDate: z.iso.date(),
   }),
   z.object({
+    type: z.literal("set-daily-lecture-limit"),
+    enabled: z.boolean(),
+  }),
+  z.object({
     type: z.literal("add-schedule-task"),
     subject: z.enum(SCHEDULE_SUBJECTS),
     lecture: z.string().trim().min(1).max(160),
