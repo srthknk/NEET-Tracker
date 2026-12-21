@@ -28,15 +28,14 @@ body {
   margin: 0;
   color: var(--ink);
   background: var(--canvas);
-  font-family:
-    Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
-    sans-serif;
+  font-family: var(--font-poppins), ui-sans-serif, system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 
 button,
 input,
-select {
+select,
+textarea {
   font: inherit;
 }
 
@@ -1901,6 +1900,254 @@ a {
   background: #f5e8ca;
 }
 
+.cbt-practice-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin: 0.85rem 0;
+}
+
+.cbt-practice-metric {
+  display: grid;
+  min-width: 0;
+  gap: 0.25rem;
+  border: 1px solid #e6eaf1;
+  border-radius: 0.9rem;
+  padding: 0.9rem 1rem;
+  background: white;
+  box-shadow: 0 7px 24px #15274408;
+}
+
+.cbt-practice-metric > span {
+  color: #64728a;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.cbt-practice-metric > strong {
+  color: #15284e;
+  font-size: 1.65rem;
+  font-weight: 850;
+  letter-spacing: -0.045em;
+  line-height: 1.1;
+}
+
+.cbt-practice-metric > small {
+  color: #8792a4;
+  font-size: 0.65rem;
+}
+
+.cbt-practice-analytics {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(17rem, 0.9fr);
+  gap: 0.85rem;
+  margin-bottom: 1rem;
+}
+
+.cbt-practice-graph-card {
+  min-width: 0;
+  border: 1px solid #e6eaf1;
+  border-radius: 1rem;
+  padding: 1rem 1.1rem;
+  background: white;
+  box-shadow: 0 7px 24px #15274408;
+}
+
+.cbt-practice-graph-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.8rem;
+}
+
+.cbt-practice-graph-heading .eyebrow {
+  margin: 0 0 0.25rem;
+  color: #9a7a3d;
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.cbt-practice-graph-heading h3 {
+  margin: 0;
+  color: #15284e;
+  font-size: 1rem;
+}
+
+.cbt-practice-graph-heading p:last-child {
+  margin: 0.25rem 0 0;
+  color: #778398;
+  font-size: 0.69rem;
+}
+
+.cbt-trend-change {
+  display: grid;
+  flex: 0 0 auto;
+  gap: 0.1rem;
+  border-radius: 0.65rem;
+  padding: 0.45rem 0.58rem;
+  color: #657187;
+  background: #f0f2f6;
+  font-size: 0.79rem;
+  font-weight: 800;
+  text-align: right;
+}
+
+.cbt-trend-change small {
+  font-size: 0.58rem;
+  font-weight: 600;
+}
+
+.cbt-trend-change.is-up {
+  color: #176f43;
+  background: #e3f5ea;
+}
+
+.cbt-trend-change.is-down {
+  color: #a23d3d;
+  background: #fff0ef;
+}
+
+.cbt-score-trend-chart {
+  width: 100%;
+  margin-top: 0.55rem;
+}
+
+.cbt-score-trend-chart svg {
+  display: block;
+  width: 100%;
+  height: 13.8rem;
+  overflow: visible;
+}
+
+.cbt-score-trend-chart line {
+  stroke: #e9edf3;
+  stroke-width: 1;
+}
+
+.cbt-score-trend-chart text {
+  fill: #8792a4;
+  font-size: 11px;
+}
+
+.cbt-score-trend-chart polyline {
+  fill: none;
+  stroke: #5368bc;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 3;
+}
+
+.cbt-score-trend-chart circle {
+  fill: white;
+  stroke: #5368bc;
+  stroke-width: 3;
+}
+
+.cbt-score-trend-chart .cbt-score-trend-value {
+  fill: #33466f;
+  font-size: 10px;
+  font-weight: 750;
+}
+
+.cbt-score-trend-chart .cbt-score-trend-date {
+  fill: #778398;
+  font-size: 10px;
+}
+
+.cbt-practice-graph-empty {
+  display: grid;
+  min-height: 11rem;
+  place-content: center;
+  justify-items: center;
+  gap: 0.55rem;
+  color: #778398;
+  text-align: center;
+}
+
+.cbt-practice-graph-empty > span {
+  display: grid;
+  width: 2.5rem;
+  height: 2.5rem;
+  place-items: center;
+  border-radius: 0.8rem;
+  color: #5368bc;
+  background: #eef1fc;
+}
+
+.cbt-practice-graph-empty p {
+  max-width: 17rem;
+  margin: 0;
+  font-size: 0.75rem;
+  line-height: 1.45;
+}
+
+.cbt-outcome-card {
+  display: flex;
+  flex-direction: column;
+}
+
+.cbt-outcome-bar {
+  display: flex;
+  height: 0.78rem;
+  overflow: hidden;
+  margin-top: 2.1rem;
+  border-radius: 999px;
+  background: #f0f2f6;
+}
+
+.cbt-outcome-bar > span {
+  min-width: 0;
+}
+
+.cbt-outcome-bar .is-correct,
+.cbt-outcome-legend .is-correct {
+  background: #48a879;
+}
+
+.cbt-outcome-bar .is-incorrect,
+.cbt-outcome-legend .is-incorrect {
+  background: #d66b68;
+}
+
+.cbt-outcome-bar .is-skipped,
+.cbt-outcome-legend .is-skipped {
+  background: #c4cad5;
+}
+
+.cbt-outcome-legend {
+  display: grid;
+  gap: 0.72rem;
+  margin-top: 1.15rem;
+}
+
+.cbt-outcome-legend > span {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: #66748b;
+  font-size: 0.72rem;
+}
+
+.cbt-outcome-legend i {
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+}
+
+.cbt-outcome-legend strong {
+  margin-left: auto;
+  color: #25395e;
+}
+
+.cbt-outcome-marked {
+  margin: auto 0 0;
+  padding-top: 1rem;
+  color: #8a6a2d;
+  font-size: 0.68rem;
+}
+
 .cbt-library-note {
   display: flex;
   align-items: center;
@@ -2580,7 +2827,7 @@ a {
 
 .cbt-attempt-card-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 34rem), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
   gap: 0.9rem;
 }
 
@@ -6168,6 +6415,14 @@ a {
     grid-template-columns: 1fr;
   }
 
+  .cbt-practice-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .cbt-practice-analytics {
+    grid-template-columns: 1fr;
+  }
+
   .today-card {
     grid-template-columns: 1fr;
   }
@@ -6239,6 +6494,22 @@ a {
     width: min(100% - 1rem, 1180px);
     padding-top: 1.1rem;
     padding-bottom: max(1rem, env(safe-area-inset-bottom));
+  }
+
+  .cbt-practice-metric {
+    padding: 0.75rem;
+  }
+
+  .cbt-practice-metric > strong {
+    font-size: 1.4rem;
+  }
+
+  .cbt-practice-graph-card {
+    padding: 0.85rem;
+  }
+
+  .cbt-score-trend-chart svg {
+    height: 11rem;
   }
 
   .welcome-row {

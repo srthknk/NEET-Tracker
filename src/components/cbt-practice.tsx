@@ -7,6 +7,7 @@ import {
   BookOpen,
   CalendarDays,
   Check,
+  ClipboardCheck,
   Clock3,
   FileDown,
   FileText,
@@ -19,6 +20,7 @@ import {
   RotateCcw,
   Save,
   Trash2,
+  Trophy,
   X,
 } from "lucide-react";
 import {
@@ -1332,6 +1334,94 @@ export function CbtPractice({
       ),
     [attempts, papers],
   );
+  const scoreTrend = useMemo(
+    () =>
+      recentAttempts
+        .slice(0, 8)
+        .reverse()
+        .map((attempt) => {
+          const maxScore =
+            attempt.questionResults.length * attempt.marksPerCorrect;
+          return {
+            attempt,
+            maxScore,
+            percentage:
+              maxScore > 0
+                ? Math.max(0, Math.min(100, (attempt.score / maxScore) * 100))
+                : 0,
+          };
+        }),
+    [recentAttempts],
+  );
+  const practiceStats = useMemo(() => {
+    const outcomeCounts = { correct: 0, incorrect: 0, skipped: 0, marked: 0 };
+    for (const attempt of attempts) {
+      for (const question of attempt.questionResults) {
+        if (question.selectedAnswer === null) {
+          outcomeCounts.skipped += 1;
+        } else if (question.selectedAnswer === question.correctAnswer) {
+          outcomeCounts.correct += 1;
+        } else {
+          outcomeCounts.incorrect += 1;
+        }
+        if (question.markedForReview) {
+          outcomeCounts.marked += 1;
+        }
+      }
+    }
+
+    return {
+      averagePercentage:
+        attempts.length > 0
+          ? Math.round(
+              attempts.reduce((total, attempt) => {
+                const maxScore =
+                  attempt.questionResults.length * attempt.marksPerCorrect;
+                return (
+                  total +
+                  (maxScore > 0
+                    ? Math.max(0, Math.min(100, (attempt.score / maxScore) * 100))
+                    : 0)
+                );
+              }, 0) / attempts.length,
+            )
+          : 0,
+      bestPercentage:
+        Math.round(
+          attempts.reduce((best, attempt) => {
+            const maxScore =
+              attempt.questionResults.length * attempt.marksPerCorrect;
+            return Math.max(
+              best,
+              maxScore > 0
+                ? Math.max(0, Math.min(100, (attempt.score / maxScore) * 100))
+                : 0,
+            );
+          }, 0),
+        ),
+      outcomeCounts,
+    };
+  }, [attempts]);
+  const outcomeTotal =
+    practiceStats.outcomeCounts.correct +
+    practiceStats.outcomeCounts.incorrect +
+    practiceStats.outcomeCounts.skipped;
+  const scoreTrendPoints = scoreTrend.map((item, index) => ({
+    ...item,
+    x:
+      scoreTrend.length === 1
+        ? 408
+        : 54 + (index * 714) / (scoreTrend.length - 1),
+    y: 198 - (item.percentage / 100) * 156,
+  }));
+  const scoreTrendPath = scoreTrendPoints
+    .map((point) => `${point.x},${point.y}`)
+    .join(" ");
+  const latestTrendChange =
+    scoreTrend.length > 1
+      ? scoreTrend[scoreTrend.length - 1].percentage -
+        scoreTrend[scoreTrend.length - 2].percentage
+      : null;
 
   if (
     (view === "instructions" || view === "test-details") &&
@@ -2965,7 +3055,7 @@ export function CbtPractice({
           type="button"
         >
           <Plus size={16} />
-          Create a Practice Test
+          Create paper
         </button>
       </header>
 
@@ -2991,6 +3081,138 @@ export function CbtPractice({
           </button>
         </section>
       )}
+
+      <section aria-label="Practice performance summary" className="cbt-practice-metrics">
+        <article className="cbt-practice-metric">
+          <span>Tests attempted</span>
+          <strong>{attempts.length}</strong>
+          <small>Submitted practice papers</small>
+        </article>
+        <article className="cbt-practice-metric">
+          <span>Average score</span>
+          <strong>{attempts.length > 0 ? `${practiceStats.averagePercentage}%` : "—"}</strong>
+          <small>Normalized across paper sizes</small>
+        </article>
+        <article className="cbt-practice-metric">
+          <span>Best score</span>
+          <strong>{attempts.length > 0 ? `${practiceStats.bestPercentage}%` : "—"}</strong>
+          <small>Highest normalized result</small>
+        </article>
+        <article className="cbt-practice-metric">
+          <span>Marked for review</span>
+          <strong>{practiceStats.outcomeCounts.marked}</strong>
+          <small>Questions flagged across attempts</small>
+        </article>
+      </section>
+
+      <section aria-label="Practice performance graphs" className="cbt-practice-analytics">
+        <article className="cbt-practice-graph-card cbt-score-trend-card">
+          <div className="cbt-practice-graph-heading">
+            <div>
+              <p className="eyebrow">Recent performance</p>
+              <h3>Marks trend</h3>
+              <p>Score out of each paper’s maximum, shown as a percentage.</p>
+            </div>
+            {latestTrendChange !== null && (
+              <span
+                className={`cbt-trend-change${latestTrendChange > 0 ? " is-up" : latestTrendChange < 0 ? " is-down" : ""}`}
+              >
+                {latestTrendChange > 0 ? "+" : ""}
+                {latestTrendChange.toFixed(1)} pp
+                <small>vs previous test</small>
+              </span>
+            )}
+          </div>
+          {scoreTrend.length > 0 ? (
+            <div className="cbt-score-trend-chart">
+              <svg
+                aria-label="Marks trend for recent practice tests"
+                role="img"
+                viewBox="0 0 800 244"
+                preserveAspectRatio="none"
+              >
+                {[42, 81, 120, 159, 198].map((y, index) => (
+                  <g key={y}>
+                    <line x1="48" x2="780" y1={y} y2={y} />
+                    <text x="4" y={y + 4}>{100 - index * 25}%</text>
+                  </g>
+                ))}
+                {scoreTrendPoints.length > 1 && (
+                  <polyline points={scoreTrendPath} />
+                )}
+                {scoreTrendPoints.map(({ attempt, maxScore, percentage, x, y }) => (
+                  <g key={attempt.id}>
+                    <circle cx={x} cy={y} r="5">
+                      <title>
+                        {attempt.paperName}: {attempt.score}/{maxScore} ({Math.round(percentage)}%)
+                      </title>
+                    </circle>
+                    <text className="cbt-score-trend-value" textAnchor="middle" x={x} y={Math.max(20, y - 12)}>
+                      {attempt.score}
+                    </text>
+                    <text className="cbt-score-trend-date" textAnchor="middle" x={x} y="230">
+                      {new Intl.DateTimeFormat("en-IN", {
+                        day: "numeric",
+                        month: "short",
+                      }).format(new Date(`${attempt.attemptedOn}T00:00:00`))}
+                    </text>
+                  </g>
+                ))}
+              </svg>
+            </div>
+          ) : (
+            <div className="cbt-practice-graph-empty">
+              <span><Trophy size={20} /></span>
+              <p>Complete a practice test to start your marks trend.</p>
+            </div>
+          )}
+        </article>
+
+        <article className="cbt-practice-graph-card cbt-outcome-card">
+          <div className="cbt-practice-graph-heading">
+            <div>
+              <p className="eyebrow">All attempts</p>
+              <h3>Question outcomes</h3>
+              <p>{outcomeTotal} questions answered or skipped</p>
+            </div>
+          </div>
+          {outcomeTotal > 0 ? (
+            <>
+              <div
+                aria-label={`${practiceStats.outcomeCounts.correct} correct, ${practiceStats.outcomeCounts.incorrect} incorrect, ${practiceStats.outcomeCounts.skipped} skipped`}
+                className="cbt-outcome-bar"
+                role="img"
+              >
+                <span
+                  className="is-correct"
+                  style={{ width: `${(practiceStats.outcomeCounts.correct / outcomeTotal) * 100}%` }}
+                />
+                <span
+                  className="is-incorrect"
+                  style={{ width: `${(practiceStats.outcomeCounts.incorrect / outcomeTotal) * 100}%` }}
+                />
+                <span
+                  className="is-skipped"
+                  style={{ width: `${(practiceStats.outcomeCounts.skipped / outcomeTotal) * 100}%` }}
+                />
+              </div>
+              <div className="cbt-outcome-legend">
+                <span><i className="is-correct" /> Correct <strong>{practiceStats.outcomeCounts.correct}</strong></span>
+                <span><i className="is-incorrect" /> Incorrect <strong>{practiceStats.outcomeCounts.incorrect}</strong></span>
+                <span><i className="is-skipped" /> Skipped <strong>{practiceStats.outcomeCounts.skipped}</strong></span>
+              </div>
+              <p className="cbt-outcome-marked">
+                {practiceStats.outcomeCounts.marked} questions marked for review
+              </p>
+            </>
+          ) : (
+            <div className="cbt-practice-graph-empty">
+              <span><ClipboardCheck size={20} /></span>
+              <p>Your answer breakdown will appear after your first test.</p>
+            </div>
+          )}
+        </article>
+      </section>
 
       <div className="cbt-library-note">
         <FileText aria-hidden="true" size={18} />
@@ -3066,20 +3288,9 @@ export function CbtPractice({
               <p>
                 Unattempted papers are listed here. Import question and
                 answer-key PDFs, remove solution pages, then verify the key.
+                Use the Create paper button above to get started.
               </p>
             </div>
-            <button
-              className="outline-button"
-              onClick={() => {
-                setTestType(null);
-                setSubjectRanges([]);
-                setView("setup");
-              }}
-              type="button"
-            >
-              Create a Practice Test
-              <ArrowRight size={15} />
-            </button>
           </div>
         )}
       </section>
@@ -3088,13 +3299,13 @@ export function CbtPractice({
         <section aria-label="CBT attempt archive" className="cbt-attempt-archive">
           <div className="cbt-attempt-archive-heading">
             <div>
-              <h3>Attempt archive</h3>
-              <p>Your submitted Practice Tests, newest first</p>
+              <h3>Attempted papers</h3>
+              <p>Your submitted practice tests, newest first</p>
             </div>
             <span>Saved to your tracker</span>
           </div>
           <div className="cbt-attempt-card-grid">
-            {recentAttempts.slice(0, 20).map((attempt) => {
+            {recentAttempts.map((attempt) => {
               const testTypeLabel = getAttemptTestTypeLabel(attempt, papers);
               const testType =
                 attempt.testType ??
