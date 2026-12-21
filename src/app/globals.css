@@ -4782,6 +4782,72 @@ a {
   white-space: nowrap;
 }
 
+.cbt-result-trend-details {
+  overflow-x: auto;
+  margin-top: 0.8rem;
+  border: 1px solid #e8ebf1;
+  border-radius: 0.7rem;
+  background: white;
+}
+
+.cbt-result-trend-details table {
+  width: 100%;
+  min-width: 550px;
+  border-collapse: collapse;
+  font-size: 0.7rem;
+  text-align: left;
+}
+
+.cbt-result-trend-details th,
+.cbt-result-trend-details td {
+  border-bottom: 1px solid #edf0f4;
+  padding: 0.58rem 0.7rem;
+  white-space: nowrap;
+}
+
+.cbt-result-trend-details thead th {
+  color: #69778f;
+  background: #f7f8fb;
+  font-size: 0.65rem;
+  font-weight: 750;
+}
+
+.cbt-result-trend-details tbody th {
+  max-width: 17rem;
+  overflow: hidden;
+  color: var(--navy);
+  font-weight: 700;
+  text-overflow: ellipsis;
+}
+
+.cbt-result-trend-details tbody td {
+  color: #53617a;
+}
+
+.cbt-result-trend-details tbody td:last-child span {
+  display: inline-block;
+  border-radius: 999px;
+  padding: 0.22rem 0.48rem;
+  font-size: 0.64rem;
+  font-weight: 750;
+}
+
+.cbt-result-trend-details .is-baseline,
+.cbt-result-trend-details .is-steady {
+  color: #5b6680;
+  background: #eef1f6;
+}
+
+.cbt-result-trend-details .is-improving {
+  color: #176f43;
+  background: #e3f5ea;
+}
+
+.cbt-result-trend-details .is-declining {
+  color: #a23d3d;
+  background: #fff0ef;
+}
+
 .cbt-result-section-heading {
   display: flex;
   justify-content: space-between;

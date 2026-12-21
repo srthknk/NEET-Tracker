@@ -1989,6 +1989,24 @@ export function CbtPractice({
         ? Math.max(0, Math.min(100, (attempt.score / attemptMaxScore) * 100))
         : 0;
     };
+    const scoreTrendDetails = scoreHistory.map((attempt, index) => {
+      const maxAttemptScore =
+        attempt.questionResults.length * attempt.marksPerCorrect;
+      const percentage = scorePercentForAttempt(attempt);
+      const previousAttempt = scoreHistory[index - 1];
+      const changePoints =
+        previousAttempt === undefined
+          ? null
+          : Math.round(
+              (percentage - scorePercentForAttempt(previousAttempt)) * 10,
+            ) / 10;
+      return {
+        attempt,
+        maxScore: maxAttemptScore,
+        percentage: Math.round(percentage),
+        changePoints,
+      };
+    });
     const progressMetrics = [
       {
         label: "Correct",
@@ -2246,8 +2264,8 @@ export function CbtPractice({
             <div>
               <h2 id="cbt-performance-title">Performance Comparison</h2>
               <p>
-                Personal best and average are for this paper; the trend includes
-                your recent tests.
+                Personal best and average are for this paper. The trend compares
+                percentages across your recent tests.
               </p>
             </div>
           </div>
@@ -2281,22 +2299,66 @@ export function CbtPractice({
           <div className="cbt-result-score-history">
             <h3>Score Trend</h3>
             {scoreHistory.length > 1 ? (
-              <div aria-label="Normalized scores from your recent tests" className="cbt-result-chart">
-                {scoreHistory.map((attempt, index) => {
-                  const percent = scorePercentForAttempt(attempt);
-                  return (
-                    <div className="cbt-result-chart-column" key={attempt.id}>
-                      <strong>{Math.round(percent)}%</strong>
-                      <div className="cbt-result-chart-track">
-                        <span style={{ height: `${Math.max(4, percent)}%` }} />
+              <>
+                <div aria-label="Normalized scores from your recent tests" className="cbt-result-chart">
+                  {scoreHistory.map((attempt, index) => {
+                    const percent = scorePercentForAttempt(attempt);
+                    return (
+                      <div className="cbt-result-chart-column" key={attempt.id}>
+                        <strong>{Math.round(percent)}%</strong>
+                        <div className="cbt-result-chart-track">
+                          <span style={{ height: `${Math.max(4, percent)}%` }} />
+                        </div>
+                        <small title={`${attempt.paperName} · ${formatAttemptDate(attempt.attemptedOn)}`}>
+                          Test {index + 1}
+                        </small>
                       </div>
-                      <small title={`${attempt.paperName} · ${formatAttemptDate(attempt.attemptedOn)}`}>
-                        Test {index + 1}
-                      </small>
-                    </div>
-                  );
-                })}
-              </div>
+                    );
+                  })}
+                </div>
+                <div className="cbt-result-trend-details">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th scope="col">Practice test</th>
+                        <th scope="col">Date</th>
+                        <th scope="col">Score</th>
+                        <th scope="col">Percentage</th>
+                        <th scope="col">Change</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {scoreTrendDetails.map(
+                        ({ attempt, maxScore: attemptMaxScore, percentage, changePoints }) => (
+                          <tr key={attempt.id}>
+                            <th scope="row">{attempt.paperName}</th>
+                            <td>{formatAttemptDate(attempt.attemptedOn)}</td>
+                            <td>{attempt.score}/{attemptMaxScore}</td>
+                            <td>{percentage}%</td>
+                            <td>
+                              <span
+                                className={
+                                  changePoints === null
+                                    ? "is-baseline"
+                                    : changePoints > 0
+                                      ? "is-improving"
+                                      : changePoints < 0
+                                        ? "is-declining"
+                                        : "is-steady"
+                                }
+                              >
+                                {changePoints === null
+                                  ? "Baseline"
+                                  : `${changePoints > 0 ? "+" : ""}${changePoints.toFixed(1)} pp`}
+                              </span>
+                            </td>
+                          </tr>
+                        ),
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             ) : (
               <p>Your score trend will appear after another practice test.</p>
             )}
