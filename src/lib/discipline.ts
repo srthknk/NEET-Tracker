@@ -44,6 +44,17 @@ export function isChapterComplete(chapter: Chapter) {
   );
 }
 
+export function getNextIncompleteLectures(tracker: TrackerState) {
+  return tracker.chapters
+    .filter((chapter) => !isChapterLocked(tracker, chapter.id))
+    .flatMap((chapter) =>
+      chapter.lectures
+        .filter((lecture) => !lecture.completed)
+        .map((lecture) => ({ chapter, lecture })),
+    )
+    .slice(0, DAILY_LECTURE_LIMIT);
+}
+
 export function isChapterLocked(tracker: TrackerState, chapterId: string) {
   const chapterIndex = tracker.chapters.findIndex(
     (chapter) => chapter.id === chapterId,

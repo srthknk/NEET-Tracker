@@ -48,6 +48,7 @@ import {
   countLecturesCompletedOn,
   getDateKey,
   getFirstIncompletePrerequisite,
+  getNextIncompleteLectures,
   getPlanDay,
   isChapterLocked,
 } from "@/lib/discipline";
@@ -293,12 +294,7 @@ export function TrackerDashboard({ displayName }: { displayName: string }) {
   const dailyLectureLimitEnabled =
     tracker?.dailyLectureLimitEnabled !== false;
 
-  const todayLectures =
-    tracker?.chapters.flatMap((chapter) =>
-      chapter.lectures
-        .filter((lecture) => lecture.scheduledDay === planDay)
-        .map((lecture) => ({ chapter, lecture })),
-    ) ?? [];
+  const todayLectures = tracker ? getNextIncompleteLectures(tracker) : [];
 
   const quote =
     motivationalQuotes[new Date().getUTCDate() % motivationalQuotes.length];
