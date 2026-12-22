@@ -5756,6 +5756,77 @@ a {
   .cbt-result-table tbody tr:last-child td {
     border-bottom: 1px solid #f0f2f5;
   }
+
+  .cbt-result-trend-details {
+    overflow: visible;
+    border: 0;
+    background: transparent;
+  }
+
+  .cbt-result-trend-details table {
+    display: block;
+    min-width: 0;
+  }
+
+  .cbt-result-trend-details thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .cbt-result-trend-details tbody {
+    display: grid;
+    gap: 0.6rem;
+  }
+
+  .cbt-result-trend-details tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    overflow: hidden;
+    border: 1px solid #e8ebf1;
+    border-radius: 0.7rem;
+    background: white;
+  }
+
+  .cbt-result-trend-details tbody th {
+    grid-column: 1 / -1;
+    max-width: none;
+    border-bottom: 1px solid #edf0f4;
+    padding: 0.7rem 0.75rem;
+    overflow-wrap: anywhere;
+    text-overflow: clip;
+    white-space: normal;
+  }
+
+  .cbt-result-trend-details tbody td {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.5rem;
+    border-bottom: 1px solid #f0f2f5;
+    padding: 0.55rem 0.65rem;
+    font-size: 0.68rem;
+    text-align: right;
+    white-space: normal;
+  }
+
+  .cbt-result-trend-details tbody td::before {
+    color: var(--muted);
+    content: attr(data-label);
+    font-size: 0.65rem;
+    font-weight: 650;
+    text-align: left;
+  }
+
+  .cbt-result-trend-details tbody tr:last-child th,
+  .cbt-result-trend-details tbody tr:last-child td {
+    border-bottom: 1px solid #f0f2f5;
+  }
+
   .cbt-result-page {
     gap: 0.7rem;
   }

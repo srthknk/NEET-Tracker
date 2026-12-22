@@ -2422,10 +2422,10 @@ export function CbtPractice({
                         ({ attempt, maxScore: attemptMaxScore, percentage, changePoints }) => (
                           <tr key={attempt.id}>
                             <th scope="row">{attempt.paperName}</th>
-                            <td>{formatAttemptDate(attempt.attemptedOn)}</td>
-                            <td>{attempt.score}/{attemptMaxScore}</td>
-                            <td>{percentage}%</td>
-                            <td>
+                            <td data-label="Date">{formatAttemptDate(attempt.attemptedOn)}</td>
+                            <td data-label="Score">{attempt.score}/{attemptMaxScore}</td>
+                            <td data-label="Percentage">{percentage}%</td>
+                            <td data-label="Change">
                               <span
                                 className={
                                   changePoints === null
