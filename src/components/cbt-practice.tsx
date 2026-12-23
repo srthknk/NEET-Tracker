@@ -50,12 +50,17 @@ import {
 } from "@/lib/cbt-pdf";
 import {
   deletePracticePaper,
+  deleteExpiredPracticePapers,
+  isValidPracticeDateKey,
   listPracticePapers,
+  recordPracticePaperAttemptStart,
   savePracticePaper,
+  schedulePracticePaper,
   type PracticePaper,
   type PracticeQuestion,
   type PracticeTestType,
 } from "@/lib/cbt-storage";
+import { getDateKey } from "@/lib/discipline";
 import {
   applyQuestionSubjectRanges,
   type SubjectQuestionRange,
@@ -370,6 +375,10 @@ export function CbtPractice({
 }) {
   const [view, setView] = useState<View>("library");
   const [papers, setPapers] = useState<PracticePaper[]>([]);
+  const [currentStudyDate, setCurrentStudyDate] = useState(today);
+  const [scheduledDateDraft, setScheduledDateDraft] = useState("");
+  const [paperScheduleDrafts, setPaperScheduleDrafts] =
+    useState<Record<string, string>>({});
   const [testType, setTestType] = useState<PracticeTestType | null>(null);
   const [subjectRanges, setSubjectRanges] = useState<SubjectQuestionRange[]>([]);
   const [paperTitle, setPaperTitle] = useState("");
@@ -424,19 +433,52 @@ export function CbtPractice({
 
   useEffect(() => {
     let active = true;
-    void listPracticePapers()
-      .then((loadedPapers) => {
-        if (active) {
-          setPapers(loadedPapers.sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
+    const refreshPapers = async (loadAll: boolean) => {
+      try {
+        const studyDate = getDateKey(new Date());
+        const expiredIds = await deleteExpiredPracticePapers(studyDate);
+        if (!active) {
+          return;
         }
-      })
-      .catch((loadError: unknown) => {
+        setCurrentStudyDate(studyDate);
+        if (loadAll) {
+          const loadedPapers = await listPracticePapers();
+          if (active) {
+            setPapers(
+              loadedPapers.sort((a, b) =>
+                b.createdAt.localeCompare(a.createdAt),
+              ),
+            );
+          }
+        } else if (expiredIds.length > 0) {
+          const expired = new Set(expiredIds);
+          setPapers((current) =>
+            current.filter((paper) => !expired.has(paper.id)),
+          );
+        }
+        if (loadAll) {
+          setLibraryError("");
+        }
+      } catch (loadError) {
         if (active) {
           setLibraryError(getErrorMessage(loadError));
         }
-      });
+      }
+    };
+    const checkMissedDates = () => {
+      if (document.visibilityState === "visible") {
+        void refreshPapers(false);
+      }
+    };
+    void refreshPapers(true);
+    const intervalId = window.setInterval(checkMissedDates, 60_000);
+    window.addEventListener("focus", checkMissedDates);
+    document.addEventListener("visibilitychange", checkMissedDates);
     return () => {
       active = false;
+      window.clearInterval(intervalId);
+      window.removeEventListener("focus", checkMissedDates);
+      document.removeEventListener("visibilitychange", checkMissedDates);
     };
   }, []);
 
@@ -834,6 +876,15 @@ export function CbtPractice({
       setError("Check the duration and scoring values before saving.");
       return;
     }
+    const studyDate = getDateKey(new Date());
+    if (
+      scheduledDateDraft &&
+      (!isValidPracticeDateKey(scheduledDateDraft) ||
+        scheduledDateDraft < studyDate)
+    ) {
+      setError("Choose today or a future date for this practice paper.");
+      return;
+    }
 
     setError("");
     const questionsToSave: DraftQuestion[] = isExplicitSubjectMapping
@@ -872,6 +923,9 @@ export function CbtPractice({
       },
       questions: questionsToSave,
       createdAt: new Date().toISOString(),
+      ...(scheduledDateDraft
+        ? { scheduledAttemptDate: scheduledDateDraft }
+        : {}),
     };
 
     try {
@@ -885,6 +939,7 @@ export function CbtPractice({
       setSubjectRanges([]);
       setChapterNamesDraft({});
       setTestType(null);
+      setScheduledDateDraft("");
       setView("library");
     } catch (saveError) {
       setError(getErrorMessage(saveError));
@@ -907,7 +962,46 @@ export function CbtPractice({
     }
   }
 
+  async function scheduleExistingPaper(paper: PracticePaper) {
+    const scheduledDate = paperScheduleDrafts[paper.id] ?? "";
+    if (!scheduledDate) {
+      setLibraryError("Choose an attempt date before scheduling this paper.");
+      return;
+    }
+    try {
+      const updatedPaper = await schedulePracticePaper(
+        paper.id,
+        scheduledDate,
+        getDateKey(new Date()),
+      );
+      setPapers((current) =>
+        current.map((item) =>
+          item.id === updatedPaper.id ? updatedPaper : item,
+        ),
+      );
+      setPaperScheduleDrafts((current) => {
+        const next = { ...current };
+        delete next[paper.id];
+        return next;
+      });
+      setLibraryError("");
+    } catch (scheduleError) {
+      setLibraryError(getErrorMessage(scheduleError));
+    }
+  }
+
   function startPaper(paper: PracticePaper) {
+    const studyDate = getDateKey(new Date());
+    if (
+      paper.scheduledAttemptDate &&
+      !paper.attemptStartedOn &&
+      paper.scheduledAttemptDate !== studyDate
+    ) {
+      setLibraryError(
+        `This paper is scheduled for ${formatAttemptDate(paper.scheduledAttemptDate)} and can only be started that day.`,
+      );
+      return;
+    }
     if (
       hasPausedAttempt &&
       activePaper &&
@@ -957,11 +1051,28 @@ export function CbtPractice({
     setView("instructions");
   }
 
-  function beginPaperAttempt() {
+  async function beginPaperAttempt() {
     if (!activePaper || !hasReadDeclaration) {
       return;
     }
-    setAttemptDate(today);
+    const studyDate = getDateKey(new Date());
+    try {
+      const startedPaper = await recordPracticePaperAttemptStart(
+        activePaper.id,
+        studyDate,
+      );
+      setActivePaper(startedPaper);
+      setPapers((current) =>
+        current.map((paper) =>
+          paper.id === startedPaper.id ? startedPaper : paper,
+        ),
+      );
+    } catch (attemptError) {
+      setLibraryError(getErrorMessage(attemptError));
+      setView("library");
+      return;
+    }
+    setAttemptDate(studyDate);
     setRemainingSeconds(activePaper.durationMinutes * 60);
     timerDeadline.current = timerDeadlineAfter(activePaper.durationMinutes * 60);
     submitStarted.current = false;
@@ -2845,6 +2956,19 @@ export function CbtPractice({
             />
           </label>
           <label className="field">
+            Attempt date (optional)
+            <input
+              min={currentStudyDate}
+              onChange={(event) => setScheduledDateDraft(event.target.value)}
+              type="date"
+              value={scheduledDateDraft}
+            />
+            <small>
+              India time. Once saved, this date is fixed. If the test is not
+              started that day, the paper will be deleted.
+            </small>
+          </label>
+          <label className="field">
             Test Duration (minutes)
             <input
               max={180}
@@ -3047,6 +3171,7 @@ export function CbtPractice({
           className="primary-button"
           onClick={() => {
             setError("");
+            setScheduledDateDraft("");
             setTestType(null);
             setSubjectRanges([]);
             setChapterNamesDraft({});
@@ -3218,7 +3343,8 @@ export function CbtPractice({
         <FileText aria-hidden="true" size={18} />
         <p>
           Your PDFs stay in this browser. Only submitted attempt results sync
-          to your tracker.
+          to your tracker. Missed scheduled papers are deleted from this
+          browser when Practice CBT is open or next opened.
         </p>
       </div>
 
@@ -3234,6 +3360,10 @@ export function CbtPractice({
           <div className="cbt-paper-library">
             {availablePapers.map((paper) => {
               const hasVerifiedKey = paper.answerKeyVerification?.verified === true;
+              const canStartOnDate =
+                !paper.scheduledAttemptDate ||
+                Boolean(paper.attemptStartedOn) ||
+                paper.scheduledAttemptDate === currentStudyDate;
               return (
                 <article className="cbt-paper-card" key={paper.id}>
                   <div className="cbt-paper-card-icon"><FileText size={20} /></div>
@@ -3243,6 +3373,17 @@ export function CbtPractice({
                       {paper.questions.length} questions · {paper.durationMinutes} min
                       {" · "}{practiceTestTypeOptions.find((option) => option.value === paper.testType)?.label ?? "Test"}
                     </p>
+                    {paper.scheduledAttemptDate && (
+                      <p>
+                        Attempt date: {formatAttemptDate(paper.scheduledAttemptDate)}
+                        {paper.attemptStartedOn === paper.scheduledAttemptDate
+                          ? " · Attempt started; paper kept"
+                          : " · Fixed"}
+                      </p>
+                    )}
+                    {!paper.scheduledAttemptDate && paper.attemptStartedOn && (
+                      <p>Attempt started {formatAttemptDate(paper.attemptStartedOn)} · Paper kept</p>
+                    )}
                     <p
                       className={
                         hasVerifiedKey
@@ -3258,11 +3399,18 @@ export function CbtPractice({
                   <button
                     aria-label={`Start ${paper.title}`}
                     className="primary-button"
-                    disabled={!hasVerifiedKey}
+                    disabled={!hasVerifiedKey || !canStartOnDate}
                     onClick={() => startPaper(paper)}
                     type="button"
                   >
-                    {hasVerifiedKey ? "Start test" : "Not verified"}
+                    {!canStartOnDate
+                      ? paper.scheduledAttemptDate &&
+                        paper.scheduledAttemptDate > currentStudyDate
+                        ? `Starts ${formatAttemptDate(paper.scheduledAttemptDate)}`
+                        : "Date passed"
+                      : hasVerifiedKey
+                        ? "Start test"
+                        : "Not verified"}
                   </button>
                   <button
                     aria-label={`Remove ${paper.title} from this browser`}
@@ -3272,6 +3420,36 @@ export function CbtPractice({
                   >
                     <Trash2 size={16} />
                   </button>
+                  {!paper.scheduledAttemptDate && !paper.attemptStartedOn ? (
+                    <div className="cbt-paper-schedule">
+                      <label className="field">
+                        Schedule attempt date
+                        <input
+                          min={currentStudyDate}
+                          onChange={(event) =>
+                            setPaperScheduleDrafts((current) => ({
+                              ...current,
+                              [paper.id]: event.target.value,
+                            }))
+                          }
+                          type="date"
+                          value={paperScheduleDrafts[paper.id] ?? ""}
+                        />
+                      </label>
+                      <button
+                        className="outline-button"
+                        disabled={!paperScheduleDrafts[paper.id]}
+                        onClick={() => void scheduleExistingPaper(paper)}
+                        type="button"
+                      >
+                        Set date
+                      </button>
+                      <small>
+                        India time. If the test is not started that day, this
+                        paper will be deleted.
+                      </small>
+                    </div>
+                  ) : null}
                 </article>
               );
             })}

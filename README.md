@@ -66,6 +66,12 @@ The question PDF, answer-key PDF, and saved papers stay in the current
 browser's IndexedDB. Attempt results sync to MongoDB with the tracker, so
 papers must be imported again on another browser or device.
 
+Practice papers can have an optional India-time attempt date, set when
+creating the paper or once later from the library. A scheduled paper can only
+be started on that date. Starting it that day preserves the paper; if it is
+not started, it is deleted after the date passes when Practice CBT is open or
+the next time it is opened.
+
 ## Discipline
 
 The tracker allows up to two newly completed lectures per India-time calendar
