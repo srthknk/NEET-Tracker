@@ -229,14 +229,17 @@ export function parseQuestionMarkers(
     let number = parseQuestionMarker(item.text);
     let markerText = item.text;
     let markerHeight = item.height;
-    let isLabelled = /^Q\s*\d{1,3}\s*[.)]?$/i.test(item.text.trim());
+    let isLabelled =
+      /^Q(?:UESTION)?(?:\s*(?:NO\.?|NUMBER))?\.?\s*[:#-]?\s*[\[(]?\s*\d{1,3}/i.test(
+        item.text.trim(),
+      );
 
-    if (number === null && /^Q\.?$/i.test(item.text.trim())) {
+    if (
+      number === null &&
+      /^Q(?:UESTION)?(?:\s*(?:NO\.?|NUMBER))?\.?$/i.test(item.text.trim())
+    ) {
       const next = items[index + 1];
-      const nextNumber = next?.text.trim().match(/^(\d{1,3})[.)]?$/);
-      const parsedNextNumber = nextNumber
-        ? parseQuestionMarker(`Q${nextNumber[1]}`)
-        : null;
+      const parsedNextNumber = next ? parseQuestionMarker(next.text) : null;
       if (
         next &&
         parsedNextNumber !== null &&
@@ -269,8 +272,12 @@ export function parseQuestionMarkers(
 export function parseQuestionMarker(text: string): number | null {
   const trimmed = text.trim();
   const match =
-    trimmed.match(/^Q\s*(\d{1,3})\s*[.)]?$/i) ??
-    trimmed.match(/^(\d{1,3})\s*[.)]$/);
+    trimmed.match(
+      /^Q(?:UESTION)?(?:\s*(?:NO\.?|NUMBER))?\.?\s*[:#-]?\s*[\[(]?\s*(\d{1,3})\s*[\])]?(?=$|\s|[.):\]-])/i,
+    ) ??
+    trimmed.match(
+      /^(\d{1,3})(?:\.(?=\s|$)|\)(?=\s|[A-Za-z(\[]|$)|\s*[:\-]\s*(?=\S|$))/,
+    );
   if (!match) {
     return null;
   }
