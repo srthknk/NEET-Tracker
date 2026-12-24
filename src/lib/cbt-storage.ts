@@ -65,10 +65,14 @@ export function isValidPracticeDateKey(value: string) {
 }
 
 export function isPracticePaperExpired(paper: PracticePaper, today: string) {
+  const [year, month, day] = today.split("-").map(Number);
+  const expiredBeforeDate = new Date(
+    Date.UTC(year, month - 1, day - 1),
+  ).toISOString().slice(0, 10);
   return (
     paper.scheduledAttemptDate !== undefined &&
-    paper.scheduledAttemptDate < today &&
-    paper.attemptStartedOn !== paper.scheduledAttemptDate
+    paper.scheduledAttemptDate < expiredBeforeDate &&
+    !paper.attemptStartedOn
   );
 }
 

@@ -1246,23 +1246,16 @@ export function CbtPractice({
   }
 
   async function startPaper(paper: PracticePaper) {
-    const studyDate = getDateKey(new Date());
     if (paper.scheduledAttemptDate && !paper.attemptStartedOn) {
       const windowState = getScheduledAttemptWindow(
         paper.scheduledAttemptDate,
         new Date(),
       );
-      if (paper.scheduledAttemptDate !== studyDate) {
-        setLibraryError(
-          `This paper is scheduled for ${formatAttemptDate(paper.scheduledAttemptDate)} and can only be started from 12:00 AM to 12:00 PM India time that day.`,
-        );
-        return;
-      }
       if (windowState.status !== "open") {
         setLibraryError(
           windowState.status === "upcoming"
-            ? "This scheduled test opens at 12:00 AM India time."
-            : "This scheduled test's start window closed at 12:00 PM India time.",
+            ? `This scheduled test opens at 12:00 AM India time on ${formatAttemptDate(paper.scheduledAttemptDate)}.`
+            : "This scheduled test's two-day attempt window has closed.",
         );
         return;
       }
@@ -1747,6 +1740,12 @@ export function CbtPractice({
     () => availablePapers.filter((paper) => !paper.scheduledAttemptDate),
     [availablePapers],
   );
+  const unsyncedResult =
+    result && !attempts.some((attempt) => attempt.id === result.id)
+      ? result
+      : null;
+  const notificationActivityCount =
+    unreadNotificationCount + availablePapers.length + (unsyncedResult ? 1 : 0);
   const scoreTrends = useMemo(
     () =>
       practiceTestTypeOptions
@@ -3520,8 +3519,8 @@ export function CbtPractice({
         {paper.scheduledAttemptDate && (
           <p>
             Attempt date: {formatAttemptDate(paper.scheduledAttemptDate)}
-            {paper.attemptStartedOn === paper.scheduledAttemptDate
-              ? " · Attempt started; paper kept"
+            {paper.attemptStartedOn
+              ? ` · Attempt started ${formatAttemptDate(paper.attemptStartedOn)}; paper kept`
               : " · Fixed"}
           </p>
         )}
@@ -3549,8 +3548,8 @@ export function CbtPractice({
         {paper.scheduledAttemptDate && (
           <span className="cbt-paper-card-summary">
             Attempt date: {formatAttemptDate(paper.scheduledAttemptDate)}
-            {paper.attemptStartedOn === paper.scheduledAttemptDate
-              ? " · Attempt started; paper kept"
+            {paper.attemptStartedOn
+              ? ` · Attempt started ${formatAttemptDate(paper.attemptStartedOn)}; paper kept`
               : " · Fixed"}
           </span>
         )}
@@ -3697,8 +3696,8 @@ export function CbtPractice({
         <div className="cbt-library-hero-actions">
           <button
             aria-label={
-              unreadNotificationCount > 0
-                ? `Notifications, ${unreadNotificationCount} unread`
+              notificationActivityCount > 0
+                ? `Notifications, ${notificationActivityCount} activity items`
                 : "Notifications"
             }
             className="cbt-notification-trigger"
@@ -3707,9 +3706,9 @@ export function CbtPractice({
           >
             <Bell aria-hidden="true" size={18} />
             <span>Notifications</span>
-            {unreadNotificationCount > 0 && (
+            {notificationActivityCount > 0 && (
               <span aria-live="polite" className="cbt-notification-count">
-                {unreadNotificationCount > 99 ? "99+" : unreadNotificationCount}
+                {notificationActivityCount > 99 ? "99+" : notificationActivityCount}
               </span>
             )}
           </button>
@@ -3804,7 +3803,8 @@ export function CbtPractice({
                           )}
                   </strong>
                   <p className="cbt-upcoming-timer-note">
-                    Start between 12:00 AM and 12:00 PM India time.
+                    Start on the scheduled date or the following day. Closes
+                    at midnight after the following day (India time).
                   </p>
                 </div>
               </div>
@@ -3827,7 +3827,8 @@ export function CbtPractice({
                 <div>
                   <dt><Clock3 size={15} /> Timing</dt>
                   <dd>
-                    12:00 AM–12:00 PM India time. Once started, you get{" "}
+                    Start any time on the scheduled date or following day,
+                    before midnight. Once started, you get{" "}
                     {selectedUpcomingPaper.durationMinutes} minutes.
                   </dd>
                 </div>
@@ -3924,9 +3925,10 @@ export function CbtPractice({
           >
             <header className="cbt-notification-heading">
               <div>
-                <p className="eyebrow">Saved Across Your Devices</p>
-                <h2 id="cbt-notifications-title">Notifications</h2>
-                </div>
+                <p className="eyebrow">Practice CBT</p>
+                <h2 id="cbt-notifications-title">Activity & notifications</h2>
+                <p>Tests, results, sync status, and paper updates</p>
+              </div>
               <button
                 aria-label="Close notifications"
                 className="cbt-notification-close"
@@ -3948,58 +3950,273 @@ export function CbtPractice({
                 onClick={() => void markAllNotificationsRead()}
                 type="button"
               >
-                {isMarkingAllRead ? "Saving…" : "Mark all as read"}
+                {isMarkingAllRead ? "Saving…" : "Mark paper alerts as read"}
               </button>
             )}
-            {notifications.length > 0 ? (
-              <ul className="cbt-notification-list">
-                {notifications.map((notification) => (
-                  <li
-                    className={`cbt-notification-item${notification.readAt ? "" : " is-unread"}`}
-                    key={notification.id}
-                  >
-                    <div className="cbt-notification-item-heading">
-                      <strong>{notification.paperTitle}</strong>
-                      {!notification.readAt && (
-                        <span className="cbt-notification-unread-label">
-                          New
-                        </span>
+            <div className="cbt-activity-feed">
+              <section aria-labelledby="cbt-activity-pending-title">
+                <div className="cbt-activity-section-heading">
+                  <h3 id="cbt-activity-pending-title">Tests to attempt</h3>
+                  <span>{availablePapers.length}</span>
+                </div>
+                {availablePapers.length > 0 ? (
+                  <ul className="cbt-activity-list">
+                    {upcomingPapers
+                      .concat(practicePapers)
+                      .map((paper) => {
+                        const testTypeLabel =
+                          practiceTestTypeOptions.find(
+                            (option) => option.value === paper.testType,
+                          )?.label ?? "Practice test";
+                        const canStart =
+                          paper.answerKeyVerification?.verified === true &&
+                          (!paper.scheduledAttemptDate ||
+                            canStartScheduledAttempt(
+                              paper.scheduledAttemptDate,
+                            ));
+                        const canResume =
+                          hasPausedAttempt && activePaper?.id === paper.id;
+                        return (
+                          <li className="cbt-activity-item" key={paper.id}>
+                            <span
+                              aria-hidden="true"
+                              className="cbt-activity-icon is-pending"
+                            >
+                              <FileText size={17} />
+                            </span>
+                            <div className="cbt-activity-copy">
+                              <div className="cbt-notification-item-heading">
+                                <strong>{paper.title}</strong>
+                                <span className="cbt-activity-status is-pending">
+                                  Test to attempt
+                                </span>
+                              </div>
+                              <p>
+                                {testTypeLabel}
+                                {paper.scheduledAttemptDate
+                                  ? ` · Scheduled ${formatAttemptDate(paper.scheduledAttemptDate)}`
+                                  : " · Ready when you are"}
+                              </p>
+                              {paper.scheduledAttemptDate &&
+                                !canStart &&
+                                !canResume && (
+                                  <p className="cbt-activity-hint">
+                                    Attempt window opens at midnight on the
+                                    scheduled date and closes at midnight after
+                                    the following day.
+                                  </p>
+                                )}
+                              {paper.answerKeyVerification?.verified !==
+                                true && (
+                                <p className="cbt-activity-hint">
+                                  Answer key verification is required before
+                                  this test can start.
+                                </p>
+                              )}
+                              <div className="cbt-activity-actions">
+                                {paper.scheduledAttemptDate && (
+                                  <button
+                                    className="cbt-notification-action"
+                                    onClick={() => {
+                                      setShowNotifications(false);
+                                      openUpcomingPaper(paper);
+                                    }}
+                                    type="button"
+                                  >
+                                    View test details
+                                  </button>
+                                )}
+                                {canResume ? (
+                                  <button
+                                    className="cbt-notification-action is-primary"
+                                    onClick={() => {
+                                      setShowNotifications(false);
+                                      resumeAttempt();
+                                    }}
+                                    type="button"
+                                  >
+                                    Resume test
+                                  </button>
+                                ) : canStart ? (
+                                  <button
+                                    className="cbt-notification-action is-primary"
+                                    onClick={() => {
+                                      setShowNotifications(false);
+                                      void startPaper(paper);
+                                    }}
+                                    type="button"
+                                  >
+                                    Start test
+                                  </button>
+                                ) : null}
+                              </div>
+                            </div>
+                          </li>
+                        );
+                      })}
+                  </ul>
+                ) : (
+                  <p className="cbt-activity-empty">
+                    No tests waiting to be attempted.
+                  </p>
+                )}
+              </section>
+
+              <section aria-labelledby="cbt-activity-results-title">
+                <div className="cbt-activity-section-heading">
+                  <h3 id="cbt-activity-results-title">Completed tests & results</h3>
+                  <span>{recentAttempts.length + (unsyncedResult ? 1 : 0)}</span>
+                </div>
+                {recentAttempts.length > 0 ||
+                unsyncedResult ? (
+                  <ul className="cbt-activity-list">
+                    {unsyncedResult && (
+                        <li className="cbt-activity-item is-unread">
+                          <span
+                            aria-hidden="true"
+                            className="cbt-activity-icon is-generated"
+                          >
+                            <ClipboardCheck size={17} />
+                          </span>
+                          <div className="cbt-activity-copy">
+                            <div className="cbt-notification-item-heading">
+                              <strong>{unsyncedResult.paperName}</strong>
+                              <span className="cbt-activity-status is-generated">
+                                Test completed
+                              </span>
+                            </div>
+                            <p>
+                              Result generated ·{" "}
+                              {isSaving
+                                ? "Syncing result…"
+                                : pendingSave
+                                  ? "Sync pending"
+                                  : "Result available"}
+                            </p>
+                            <div className="cbt-activity-actions">
+                              {pendingSave && (
+                                <button
+                                  className="cbt-notification-action is-primary"
+                                  disabled={isSaving}
+                                  onClick={() => void retrySavingAttempt()}
+                                  type="button"
+                                >
+                                  {isSaving ? "Syncing…" : "Retry result sync"}
+                                </button>
+                              )}
+                              <button
+                                className="cbt-notification-action"
+                                onClick={() => {
+                                  setShowNotifications(false);
+                                  setView("result");
+                                }}
+                                type="button"
+                              >
+                                See your result
+                              </button>
+                            </div>
+                          </div>
+                        </li>
                       )}
-                    </div>
-                    <p>{notification.reason}</p>
-                    <p className="cbt-notification-meta">
-                      Scheduled {formatAttemptDate(notification.scheduledAttemptDate)}
-                      {" · Deleted "}
-                      <time dateTime={notification.deletedAt}>
-                        {new Intl.DateTimeFormat("en-IN", {
-                          dateStyle: "medium",
-                          timeStyle: "short",
-                          timeZone: "Asia/Kolkata",
-                        }).format(new Date(notification.deletedAt))}
-                      </time>
-                      {" IST"}
-                    </p>
-                    {!notification.readAt && (
-                      <button
-                        className="cbt-notification-mark-read"
-                        onClick={() =>
-                          void markNotificationRead(notification.id)
-                        }
-                        type="button"
+                    {recentAttempts.map((attempt) => (
+                      <li className="cbt-activity-item" key={attempt.id}>
+                        <span
+                          aria-hidden="true"
+                          className="cbt-activity-icon is-synced"
+                        >
+                          <Check size={17} />
+                        </span>
+                        <div className="cbt-activity-copy">
+                          <div className="cbt-notification-item-heading">
+                            <strong>{attempt.paperName}</strong>
+                            <span className="cbt-activity-status is-synced">
+                              Test completed
+                            </span>
+                          </div>
+                          <p>
+                            Result generated · Result synced ·{" "}
+                            {formatAttemptDate(attempt.attemptedOn)}
+                          </p>
+                          <div className="cbt-activity-actions">
+                            <button
+                              className="cbt-notification-action is-primary"
+                              onClick={() => {
+                                setShowNotifications(false);
+                                openPastAttempt(attempt);
+                              }}
+                              type="button"
+                            >
+                              See your result
+                              <ArrowRight aria-hidden="true" size={14} />
+                            </button>
+                          </div>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="cbt-activity-empty">
+                    Completed tests and generated results will appear here.
+                  </p>
+                )}
+              </section>
+
+              <section aria-labelledby="cbt-activity-paper-alerts-title">
+                <div className="cbt-activity-section-heading">
+                  <h3 id="cbt-activity-paper-alerts-title">Paper alerts</h3>
+                  <span>{notifications.length}</span>
+                </div>
+                {notifications.length > 0 ? (
+                  <ul className="cbt-notification-list">
+                    {notifications.map((notification) => (
+                      <li
+                        className={`cbt-notification-item${notification.readAt ? "" : " is-unread"}`}
+                        key={notification.id}
                       >
-                        Mark as read
-                      </button>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="cbt-notification-empty">
-                {notificationsError
-                  ? "Notifications could not be loaded."
-                  : "No Notifications Yet."}
-              </p>
-            )}
+                        <div className="cbt-notification-item-heading">
+                          <strong>{notification.paperTitle}</strong>
+                          {!notification.readAt && (
+                            <span className="cbt-notification-unread-label">
+                              New
+                            </span>
+                          )}
+                        </div>
+                        <p>{notification.reason}</p>
+                        <p className="cbt-notification-meta">
+                          Scheduled {formatAttemptDate(notification.scheduledAttemptDate)}
+                          {" · Deleted "}
+                          <time dateTime={notification.deletedAt}>
+                            {new Intl.DateTimeFormat("en-IN", {
+                              dateStyle: "medium",
+                              timeStyle: "short",
+                              timeZone: "Asia/Kolkata",
+                            }).format(new Date(notification.deletedAt))}
+                          </time>
+                          {" IST"}
+                        </p>
+                        {!notification.readAt && (
+                          <button
+                            className="cbt-notification-mark-read"
+                            onClick={() =>
+                              void markNotificationRead(notification.id)
+                            }
+                            type="button"
+                          >
+                            Mark as read
+                          </button>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="cbt-activity-empty">
+                    {notificationsError
+                      ? "Paper alerts could not be loaded."
+                      : "No paper alerts."}
+                  </p>
+                )}
+              </section>
+            </div>
           </section>
         </div>
       )}

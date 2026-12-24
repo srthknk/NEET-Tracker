@@ -16,17 +16,18 @@ const scheduledPaper = {
   scheduledAttemptDate: "2026-12-24",
 };
 
-test("scheduled papers remain through their date and expire after a missed date", () => {
+test("scheduled papers remain through the following day and expire at the next midnight", () => {
   assert.equal(isPracticePaperExpired(scheduledPaper, "2026-12-23"), false);
   assert.equal(isPracticePaperExpired(scheduledPaper, "2026-12-24"), false);
-  assert.equal(isPracticePaperExpired(scheduledPaper, "2026-12-25"), true);
+  assert.equal(isPracticePaperExpired(scheduledPaper, "2026-12-25"), false);
+  assert.equal(isPracticePaperExpired(scheduledPaper, "2026-12-26"), true);
 });
 
-test("a paper started on its scheduled date is kept after the date", () => {
+test("a paper started on either window date is kept after the window", () => {
   assert.equal(
     isPracticePaperExpired(
-      { ...scheduledPaper, attemptStartedOn: "2026-12-24" },
-      "2026-12-25",
+      { ...scheduledPaper, attemptStartedOn: "2026-12-25" },
+      "2026-12-26",
     ),
     false,
   );

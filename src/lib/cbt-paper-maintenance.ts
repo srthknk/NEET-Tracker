@@ -1,5 +1,6 @@
 import { GridFSBucket } from "mongodb";
 import type { Db, ObjectId } from "mongodb";
+import { getPreviousDateKey } from "@/lib/cbt-paper-scheduling";
 
 type StoredPracticePaper = {
   _id: string;
@@ -20,6 +21,7 @@ type StoredPaperNotification = {
 };
 
 export async function removeExpiredPracticePapers(database: Db, today: string) {
+  const expiredBeforeDate = getPreviousDateKey(today);
   const collection =
     database.collection<StoredPracticePaper>("cbt-papers");
   const notifications =
@@ -27,22 +29,16 @@ export async function removeExpiredPracticePapers(database: Db, today: string) {
   const bucket = new GridFSBucket(database, { bucketName: "cbt-paper-images" });
   const expired = await collection
     .find({
-      scheduledAttemptDate: { $lt: today },
-      $or: [
-        { attemptStartedOn: { $exists: false } },
-        { $expr: { $ne: ["$attemptStartedOn", "$scheduledAttemptDate"] } },
-      ],
+      scheduledAttemptDate: { $lt: expiredBeforeDate },
+      attemptStartedOn: { $exists: false },
     })
     .toArray();
 
   for (const paper of expired) {
     const filter = {
       _id: paper._id,
-      scheduledAttemptDate: { $lt: today },
-      $or: [
-        { attemptStartedOn: { $exists: false } },
-        { $expr: { $ne: ["$attemptStartedOn", "$scheduledAttemptDate"] } },
-      ],
+      scheduledAttemptDate: { $lt: expiredBeforeDate },
+      attemptStartedOn: { $exists: false },
     };
     const deletedAt = new Date().toISOString();
     await notifications.updateOne(
@@ -53,7 +49,7 @@ export async function removeExpiredPracticePapers(database: Db, today: string) {
           paperTitle: paper.title ?? "Practice paper",
           scheduledAttemptDate: paper.scheduledAttemptDate,
           deletedAt,
-          reason: `The paper was not started on its scheduled attempt date (${paper.scheduledAttemptDate}).`,
+          reason: `The paper was not started during its two-day attempt window after ${paper.scheduledAttemptDate}.`,
         },
       },
       { upsert: true },

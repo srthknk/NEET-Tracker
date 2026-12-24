@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isAttemptDateWithinScheduledWindow } from "./cbt-paper-scheduling";
 
 const subjectSchema = z.enum([
   "Physics",
@@ -41,11 +42,14 @@ export const practicePaperSchema = z.object({
   if (
     paper.attemptStartedOn &&
     paper.scheduledAttemptDate &&
-    paper.attemptStartedOn !== paper.scheduledAttemptDate
+    !isAttemptDateWithinScheduledWindow(
+      paper.scheduledAttemptDate,
+      paper.attemptStartedOn,
+    )
   ) {
     context.addIssue({
       code: "custom",
-      message: "The recorded attempt date must match the scheduled date.",
+      message: "The recorded attempt date must be on the scheduled date or the following day.",
       path: ["attemptStartedOn"],
     });
   }

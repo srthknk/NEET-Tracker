@@ -2,7 +2,10 @@ import { GridFSBucket } from "mongodb";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getDateKey } from "@/lib/discipline";
-import { canStartScheduledAttempt } from "@/lib/cbt-paper-scheduling";
+import {
+  canStartScheduledAttempt,
+  isAttemptDateWithinScheduledWindow,
+} from "@/lib/cbt-paper-scheduling";
 import { getDatabase } from "@/lib/mongodb";
 import { getSession } from "@/lib/session";
 
@@ -100,16 +103,19 @@ export async function PATCH(
     if (
       action.attemptStartedOn !== today ||
       (paper.scheduledAttemptDate &&
-        paper.scheduledAttemptDate !== action.attemptStartedOn)
+        !isAttemptDateWithinScheduledWindow(
+          paper.scheduledAttemptDate,
+          action.attemptStartedOn,
+        ))
     ) {
-      return NextResponse.json({ error: "This paper can only be started on its scheduled day." }, { status: 409 });
+      return NextResponse.json({ error: "This paper can only be started during its scheduled attempt window." }, { status: 409 });
     }
     if (
       paper.scheduledAttemptDate &&
       !canStartScheduledAttempt(paper.scheduledAttemptDate, new Date())
     ) {
       return NextResponse.json(
-        { error: "Scheduled tests can only be started between 12:00 AM and 12:00 PM India time on the scheduled date." },
+        { error: "This scheduled test's two-day attempt window has closed." },
         { status: 409 },
       );
     }
@@ -117,7 +123,7 @@ export async function PATCH(
       {
         _id: id,
         ...(paper.scheduledAttemptDate
-          ? { scheduledAttemptDate: today }
+          ? { scheduledAttemptDate: paper.scheduledAttemptDate }
           : { scheduledAttemptDate: { $exists: false } }),
         attemptStartedOn: { $exists: false },
       },
