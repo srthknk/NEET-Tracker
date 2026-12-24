@@ -7,7 +7,7 @@ import { getSession } from "@/lib/session";
 
 type StoredPracticePaper = {
   _id: string;
-  scheduledAttemptDate: string;
+  scheduledAttemptDate?: string;
   attemptStartedOn?: string;
   imageFileId: import("mongodb").ObjectId;
   [key: string]: unknown;
@@ -54,7 +54,7 @@ export async function PATCH(
     return NextResponse.json({ error: "Sign in to update scheduled papers." }, { status: 401 });
   }
   if (!process.env.MONGODB_URI) {
-    return NextResponse.json({ error: "Set MONGODB_URI to sync scheduled papers." }, { status: 503 });
+    return NextResponse.json({ error: "Set MONGODB_URI to update practice papers." }, { status: 503 });
   }
 
   const { id } = await params;
@@ -96,11 +96,21 @@ export async function PATCH(
     if (paper.attemptStartedOn) {
       return NextResponse.json(serializePaper(paper));
     }
-    if (paper.scheduledAttemptDate !== action.attemptStartedOn || action.attemptStartedOn !== today) {
+    if (
+      action.attemptStartedOn !== today ||
+      (paper.scheduledAttemptDate &&
+        paper.scheduledAttemptDate !== action.attemptStartedOn)
+    ) {
       return NextResponse.json({ error: "This paper can only be started on its scheduled day." }, { status: 409 });
     }
     const result = await collection.updateOne(
-      { _id: id, scheduledAttemptDate: today, attemptStartedOn: { $exists: false } },
+      {
+        _id: id,
+        ...(paper.scheduledAttemptDate
+          ? { scheduledAttemptDate: today }
+          : { scheduledAttemptDate: { $exists: false } }),
+        attemptStartedOn: { $exists: false },
+      },
       { $set: { attemptStartedOn: today } },
     );
     if (!result.modifiedCount) {
@@ -126,7 +136,7 @@ export async function DELETE(
     return NextResponse.json({ error: "Sign in to delete scheduled papers." }, { status: 401 });
   }
   if (!process.env.MONGODB_URI) {
-    return NextResponse.json({ error: "Set MONGODB_URI to sync scheduled papers." }, { status: 503 });
+    return NextResponse.json({ error: "Set MONGODB_URI to delete practice papers." }, { status: 503 });
   }
 
   const { id } = await params;

@@ -1891,7 +1891,47 @@ a {
   font-weight: 650;
 }
 
-.cbt-library-hero > .primary-button {
+.cbt-library-hero-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.cbt-notification-trigger {
+  position: relative;
+  display: inline-flex;
+  min-height: 2.8rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border: 1px solid #ffffff3d;
+  border-radius: 0.75rem;
+  padding: 0 0.9rem;
+  color: white;
+  background: #ffffff10;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.cbt-notification-trigger:hover {
+  background: #ffffff20;
+}
+
+.cbt-notification-count {
+  display: grid;
+  min-width: 1.25rem;
+  height: 1.25rem;
+  place-items: center;
+  border-radius: 999px;
+  padding: 0 0.3rem;
+  color: white;
+  background: #bf4545;
+  font-size: 0.68rem;
+  line-height: 1;
+}
+
+.cbt-library-hero-actions > .primary-button {
   flex: 0 0 auto;
   min-height: 2.8rem;
   border-color: white;
@@ -1899,9 +1939,162 @@ a {
   background: white;
 }
 
-.cbt-library-hero > .primary-button:hover {
+.cbt-library-hero-actions > .primary-button:hover {
   border-color: #f5e8ca;
   background: #f5e8ca;
+}
+
+.cbt-notification-overlay {
+  position: fixed;
+  z-index: 100;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: #101a2b88;
+}
+
+.cbt-notification-dialog {
+  display: flex;
+  width: min(100%, 38rem);
+  max-height: min(80vh, 48rem);
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid #e1e6ee;
+  border-radius: 1rem;
+  padding: 1.15rem;
+  background: white;
+  box-shadow: 0 24px 70px #101a2b45;
+}
+
+.cbt-notification-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 0.9rem;
+}
+
+.cbt-notification-heading .eyebrow {
+  margin: 0 0 0.25rem;
+  color: #94702b;
+  font-size: 0.65rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.cbt-notification-heading h2 {
+  margin: 0;
+  color: var(--navy);
+  font-size: 1.3rem;
+}
+
+.cbt-notification-heading p:last-child {
+  margin: 0.25rem 0 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.cbt-notification-close {
+  display: grid;
+  width: 2.25rem;
+  height: 2.25rem;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 0.65rem;
+  color: var(--ink);
+  background: white;
+}
+
+.cbt-notification-mark-all {
+  align-self: flex-end;
+  margin: 0.7rem 0 0;
+  border: 0;
+  padding: 0.25rem 0;
+  color: #244b7d;
+  background: transparent;
+  font-size: 0.78rem;
+  font-weight: 750;
+}
+
+.cbt-notification-list {
+  display: grid;
+  gap: 0.65rem;
+  overflow-y: auto;
+  margin: 0.75rem -0.2rem 0 0;
+  padding: 0 0.2rem 0 0;
+  list-style: none;
+}
+
+.cbt-notification-item {
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  padding: 0.8rem;
+  background: #fafbfd;
+}
+
+.cbt-notification-item.is-unread {
+  border-color: #e5d4ac;
+  background: #fffcf5;
+}
+
+.cbt-notification-item-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  color: var(--navy);
+  font-size: 0.9rem;
+}
+
+.cbt-notification-unread-label {
+  border-radius: 999px;
+  padding: 0.18rem 0.45rem;
+  color: #795b1e;
+  background: #f7eedc;
+  font-size: 0.65rem;
+  font-weight: 800;
+}
+
+.cbt-notification-item > p {
+  margin: 0.45rem 0 0;
+  color: #475569;
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+
+.cbt-notification-item > .cbt-notification-meta {
+  color: var(--muted);
+  font-size: 0.7rem;
+}
+
+.cbt-notification-mark-read {
+  margin-top: 0.55rem;
+  border: 0;
+  padding: 0;
+  color: #244b7d;
+  background: transparent;
+  font-size: 0.75rem;
+  font-weight: 750;
+}
+
+.cbt-notification-empty {
+  margin: 1.25rem 0 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+  text-align: center;
+}
+
+.cbt-notification-error {
+  margin: 0.75rem 0 0;
+  border-radius: 0.6rem;
+  padding: 0.65rem;
+  color: #8c3232;
+  background: #fff0ef;
+  font-size: 0.78rem;
 }
 
 .cbt-practice-metrics {
@@ -6008,7 +6201,13 @@ a {
     align-self: flex-start;
   }
 
-  .cbt-library-hero > .primary-button {
+  .cbt-library-hero-actions {
+    width: 100%;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .cbt-library-hero-actions > button {
     width: 100%;
   }
 

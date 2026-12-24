@@ -10,6 +10,7 @@ export type PracticeQuestion = {
   subject: PracticeSubject;
   image: Blob;
   imageSize?: number;
+  imageType?: string;
   correctAnswer: PracticeAnswer | null;
 };
 
@@ -51,7 +52,7 @@ function openDatabase() {
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () =>
-      reject(request.error ?? new Error("Could not open the practice library."));
+      reject(request.error ?? new Error("Could not open the legacy practice library."));
   });
 }
 
@@ -71,193 +72,35 @@ export function isPracticePaperExpired(paper: PracticePaper, today: string) {
   );
 }
 
-export async function listPracticePapers() {
+export async function listLegacyPracticePapers() {
   const database = await openDatabase();
   return new Promise<PracticePaper[]>((resolve, reject) => {
     const transaction = database.transaction(STORE_NAME, "readonly");
     const request = transaction.objectStore(STORE_NAME).getAll();
     request.onsuccess = () => resolve(request.result as PracticePaper[]);
     request.onerror = () =>
-      reject(request.error ?? new Error("Could not load saved practice papers."));
+      reject(request.error ?? new Error("Could not load legacy practice papers."));
     transaction.oncomplete = () => database.close();
     transaction.onerror = () => database.close();
   });
 }
 
-async function updatePracticePaper(
-  id: string,
-  update: (paper: PracticePaper) => PracticePaper,
-) {
-  const database = await openDatabase();
-  return new Promise<PracticePaper>((resolve, reject) => {
-    const transaction = database.transaction(STORE_NAME, "readwrite");
-    const store = transaction.objectStore(STORE_NAME);
-    let updatedPaper: PracticePaper | null = null;
-    let updateError: Error | null = null;
-    const request = store.get(id);
-
-    request.onsuccess = () => {
-      try {
-        const paper = request.result as PracticePaper | undefined;
-        if (!paper) {
-          throw new Error("This practice paper is no longer in the library.");
-        }
-        updatedPaper = update(paper);
-        store.put(updatedPaper);
-      } catch (error) {
-        updateError =
-          error instanceof Error
-            ? error
-            : new Error("Could not update this practice paper.");
-        transaction.abort();
-      }
-    };
-    request.onerror = () => {
-      updateError =
-        request.error ?? new Error("Could not load this practice paper.");
-    };
-    transaction.oncomplete = () => {
-      database.close();
-      if (updatedPaper) {
-        resolve(updatedPaper);
-      } else {
-        reject(new Error("Could not update this practice paper."));
-      }
-    };
-    transaction.onerror = () => {
-      database.close();
-      reject(updateError ?? transaction.error ?? new Error("Could not update this practice paper."));
-    };
-    transaction.onabort = () => {
-      database.close();
-      reject(updateError ?? transaction.error ?? new Error("Updating this practice paper was interrupted."));
-    };
-  });
-}
-
-export async function schedulePracticePaper(
-  id: string,
-  scheduledAttemptDate: string,
-  today: string,
-) {
-  if (
-    !isValidPracticeDateKey(scheduledAttemptDate) ||
-    !isValidPracticeDateKey(today) ||
-    scheduledAttemptDate < today
-  ) {
-    throw new Error("Choose today or a future date for this practice paper.");
-  }
-  return updatePracticePaper(id, (paper) => {
-    if (paper.scheduledAttemptDate) {
-      throw new Error("The attempt date for this paper cannot be changed.");
-    }
-    if (paper.attemptStartedOn) {
-      throw new Error("A paper that has already been attempted cannot be scheduled.");
-    }
-    return { ...paper, scheduledAttemptDate };
-  });
-}
-
-export async function recordPracticePaperAttemptStart(
-  id: string,
-  attemptStartedOn: string,
-) {
-  if (!isValidPracticeDateKey(attemptStartedOn)) {
-    throw new Error("Could not record an invalid attempt date.");
-  }
-  return updatePracticePaper(id, (paper) => {
-    if (paper.attemptStartedOn) {
-      return paper;
-    }
-    if (
-      paper.scheduledAttemptDate &&
-      paper.scheduledAttemptDate !== attemptStartedOn
-    ) {
-      throw new Error("This paper can only be attempted on its scheduled date.");
-    }
-    return { ...paper, attemptStartedOn };
-  });
-}
-
-export async function deleteExpiredPracticePapers(today: string) {
-  if (!isValidPracticeDateKey(today)) {
-    throw new Error("Could not check practice-paper dates.");
-  }
-  const database = await openDatabase();
-  return new Promise<string[]>((resolve, reject) => {
-    const transaction = database.transaction(STORE_NAME, "readwrite");
-    const store = transaction.objectStore(STORE_NAME);
-    const deletedIds: string[] = [];
-    const request = store.getAll();
-    request.onsuccess = () => {
-      for (const paper of request.result as PracticePaper[]) {
-        if (isPracticePaperExpired(paper, today)) {
-          store.delete(paper.id);
-          deletedIds.push(paper.id);
-        }
-      }
-    };
-    request.onerror = () => {
-      database.close();
-      reject(request.error ?? new Error("Could not check scheduled practice papers."));
-    };
-    transaction.oncomplete = () => {
-      database.close();
-      resolve(deletedIds);
-    };
-    transaction.onerror = () => {
-      database.close();
-      reject(transaction.error ?? new Error("Could not expire missed practice papers."));
-    };
-    transaction.onabort = () => {
-      database.close();
-      reject(transaction.error ?? new Error("Removing missed practice papers was interrupted."));
-    };
-  });
-}
-
-export async function savePracticePaper(paper: PracticePaper) {
-  if (
-    paper.scheduledAttemptDate &&
-    !isValidPracticeDateKey(paper.scheduledAttemptDate)
-  ) {
-    throw new Error("Choose a valid attempt date for this practice paper.");
-  }
+export async function clearLegacyPracticePapers() {
   const database = await openDatabase();
   return new Promise<void>((resolve, reject) => {
     const transaction = database.transaction(STORE_NAME, "readwrite");
-    transaction.objectStore(STORE_NAME).put(paper);
+    transaction.objectStore(STORE_NAME).clear();
     transaction.oncomplete = () => {
       database.close();
       resolve();
     };
     transaction.onerror = () => {
       database.close();
-      reject(transaction.error ?? new Error("Could not save this practice paper."));
+      reject(transaction.error ?? new Error("Could not remove migrated local practice papers."));
     };
     transaction.onabort = () => {
       database.close();
-      reject(transaction.error ?? new Error("Saving this practice paper was interrupted."));
-    };
-  });
-}
-
-export async function deletePracticePaper(id: string) {
-  const database = await openDatabase();
-  return new Promise<void>((resolve, reject) => {
-    const transaction = database.transaction(STORE_NAME, "readwrite");
-    transaction.objectStore(STORE_NAME).delete(id);
-    transaction.oncomplete = () => {
-      database.close();
-      resolve();
-    };
-    transaction.onerror = () => {
-      database.close();
-      reject(transaction.error ?? new Error("Could not remove this practice paper."));
-    };
-    transaction.onabort = () => {
-      database.close();
-      reject(transaction.error ?? new Error("Removing this practice paper was interrupted."));
+      reject(transaction.error ?? new Error("Removing migrated local papers was interrupted."));
     };
   });
 }

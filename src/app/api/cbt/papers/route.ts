@@ -1,9 +1,10 @@
-import { GridFSBucket, type Collection, type ObjectId } from "mongodb";
+import { GridFSBucket, type ObjectId } from "mongodb";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getDateKey } from "@/lib/discipline";
+import { removeExpiredPracticePapers } from "@/lib/cbt-paper-maintenance";
 import { getDatabase } from "@/lib/mongodb";
 import { getSession } from "@/lib/session";
 
@@ -17,7 +18,7 @@ type StoredPracticePaper = {
   marksPerCorrect: number;
   negativeMarksPerWrong: number;
   chapterNamesBySubject?: Record<string, string>;
-  answerKeyVerification: {
+  answerKeyVerification?: {
     verified: true;
     method: "system";
     expectedCount: number;
@@ -28,11 +29,12 @@ type StoredPracticePaper = {
     id: string;
     number: number;
     subject: "Physics" | "Chemistry" | "Biology" | "Botany" | "Zoology" | "Other";
-    correctAnswer: "A" | "B" | "C" | "D";
+    correctAnswer: "A" | "B" | "C" | "D" | null;
     imageSize: number;
+    imageType: "image/png" | "image/jpeg" | "image/webp";
   }>;
   createdAt: string;
-  scheduledAttemptDate: string;
+  scheduledAttemptDate?: string;
   attemptStartedOn?: string;
   imageFileId: ObjectId;
 };
@@ -59,22 +61,24 @@ const paperSchema = z.object({
     expectedCount: z.number().int().min(1).max(300),
     matchedCount: z.number().int().min(1).max(300),
     verifiedAt: z.iso.datetime(),
-  }),
+  }).optional(),
   questions: z.array(
     z.object({
       id: z.string().uuid(),
       number: z.number().int().min(1).max(300),
       subject: subjectSchema,
-      correctAnswer: z.enum(["A", "B", "C", "D"]),
+      correctAnswer: z.enum(["A", "B", "C", "D"]).nullable(),
       imageSize: z.number().int().positive().max(60 * 1024 * 1024),
+      imageType: z.enum(["image/png", "image/jpeg", "image/webp"]),
     }),
   ).min(1).max(300),
   createdAt: z.iso.datetime(),
-  scheduledAttemptDate: z.iso.date(),
+  scheduledAttemptDate: z.iso.date().optional(),
   attemptStartedOn: z.iso.date().optional(),
 }).superRefine((paper, context) => {
   if (
     paper.attemptStartedOn &&
+    paper.scheduledAttemptDate &&
     paper.attemptStartedOn !== paper.scheduledAttemptDate
   ) {
     context.addIssue({
@@ -100,10 +104,14 @@ function serializePaper(paper: StoredPracticePaper) {
     ...(paper.chapterNamesBySubject
       ? { chapterNamesBySubject: paper.chapterNamesBySubject }
       : {}),
-    answerKeyVerification: paper.answerKeyVerification,
+    ...(paper.answerKeyVerification
+      ? { answerKeyVerification: paper.answerKeyVerification }
+      : {}),
     questions: paper.questions,
     createdAt: paper.createdAt,
-    scheduledAttemptDate: paper.scheduledAttemptDate,
+    ...(paper.scheduledAttemptDate
+      ? { scheduledAttemptDate: paper.scheduledAttemptDate }
+      : {}),
     ...(paper.attemptStartedOn
       ? { attemptStartedOn: paper.attemptStartedOn }
       : {}),
@@ -125,57 +133,36 @@ async function requireSession() {
   return session.isLoggedIn === true;
 }
 
-async function removeExpiredPapers(
-  collection: Collection<StoredPracticePaper>,
-  bucket: GridFSBucket,
-  today: string,
-) {
-  const expired = await collection
-    .find({
-      scheduledAttemptDate: { $lt: today },
-      $or: [
-        { attemptStartedOn: { $exists: false } },
-        { $expr: { $ne: ["$attemptStartedOn", "$scheduledAttemptDate"] } },
-      ],
-    })
-    .toArray();
-  for (const paper of expired) {
-    const result = await collection.deleteOne({
-      _id: paper._id,
-      scheduledAttemptDate: { $lt: today },
-      $or: [
-        { attemptStartedOn: { $exists: false } },
-        { $expr: { $ne: ["$attemptStartedOn", "$scheduledAttemptDate"] } },
-      ],
-    });
-    if (result.deletedCount > 0) {
-      await bucket.delete(paper.imageFileId);
-    }
-  }
-}
-
 export async function GET() {
   if (!(await requireSession())) {
-    return NextResponse.json({ error: "Sign in to view scheduled papers." }, { status: 401 });
+    return NextResponse.json({ error: "Sign in to view practice papers." }, { status: 401 });
   }
   if (!process.env.MONGODB_URI) {
-    return NextResponse.json({ error: "Set MONGODB_URI to sync scheduled papers." }, { status: 503 });
+    return NextResponse.json({ error: "Set MONGODB_URI to save practice papers." }, { status: 503 });
   }
 
-  const { collection, bucket } = await getPaperCollection();
-  await removeExpiredPapers(collection, bucket, getDateKey(new Date()));
-  const papers = await collection.find({}).sort({ createdAt: -1 }).toArray();
-  return NextResponse.json(papers.map(serializePaper), {
-    headers: { "Cache-Control": "no-store" },
-  });
+  try {
+    const { database, collection } = await getPaperCollection();
+    await removeExpiredPracticePapers(database, getDateKey(new Date()));
+    const papers = await collection.find({}).sort({ createdAt: -1 }).toArray();
+    return NextResponse.json(papers.map(serializePaper), {
+      headers: { "Cache-Control": "no-store" },
+    });
+  } catch (error) {
+    console.error("Could not load practice papers:", error);
+    return NextResponse.json(
+      { error: "Could not load practice papers from the database." },
+      { status: 500, headers: { "Cache-Control": "no-store" } },
+    );
+  }
 }
 
 export async function POST(request: Request) {
   if (!(await requireSession())) {
-    return NextResponse.json({ error: "Sign in to sync scheduled papers." }, { status: 401 });
+    return NextResponse.json({ error: "Sign in to save practice papers." }, { status: 401 });
   }
   if (!process.env.MONGODB_URI) {
-    return NextResponse.json({ error: "Set MONGODB_URI to sync scheduled papers." }, { status: 503 });
+    return NextResponse.json({ error: "Set MONGODB_URI to save practice papers." }, { status: 503 });
   }
 
   let formData: FormData;
@@ -201,15 +188,19 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "The scheduled paper data was not valid." }, { status: 400 });
   }
   const paper = parsed.data;
-  if (paper.scheduledAttemptDate < getDateKey(new Date())) {
+  if (
+    paper.scheduledAttemptDate &&
+    paper.scheduledAttemptDate < getDateKey(new Date())
+  ) {
     return NextResponse.json({ error: "The scheduled attempt date has passed." }, { status: 400 });
   }
   const expectedImageSize = paper.questions.reduce((total, question) => total + question.imageSize, 0);
   if (
     expectedImageSize !== imageField.size ||
     expectedImageSize > 60 * 1024 * 1024 ||
-    paper.answerKeyVerification.expectedCount !== paper.questions.length ||
-    paper.answerKeyVerification.matchedCount !== paper.questions.length
+    (paper.answerKeyVerification !== undefined &&
+      (paper.answerKeyVerification.expectedCount !== paper.questions.length ||
+        paper.answerKeyVerification.matchedCount !== paper.questions.length))
   ) {
     return NextResponse.json({ error: "The scheduled paper images or answer verification do not match." }, { status: 400 });
   }
@@ -258,10 +249,14 @@ export async function POST(request: Request) {
     ...(paper.chapterNamesBySubject
       ? { chapterNamesBySubject: paper.chapterNamesBySubject }
       : {}),
-    answerKeyVerification: paper.answerKeyVerification,
+    ...(paper.answerKeyVerification
+      ? { answerKeyVerification: paper.answerKeyVerification }
+      : {}),
     questions: paper.questions,
     createdAt: paper.createdAt,
-    scheduledAttemptDate: paper.scheduledAttemptDate,
+    ...(paper.scheduledAttemptDate
+      ? { scheduledAttemptDate: paper.scheduledAttemptDate }
+      : {}),
     ...(paper.attemptStartedOn
       ? { attemptStartedOn: paper.attemptStartedOn }
       : {}),

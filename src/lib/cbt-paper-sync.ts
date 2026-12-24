@@ -16,7 +16,7 @@ const remotePaperSchema = z.object({
     expectedCount: z.number().int(),
     matchedCount: z.number().int(),
     verifiedAt: z.string(),
-  }),
+  }).optional(),
   questions: z.array(
     z.object({
       id: z.string().uuid(),
@@ -29,12 +29,13 @@ const remotePaperSchema = z.object({
         "Zoology",
         "Other",
       ]),
-      correctAnswer: z.enum(["A", "B", "C", "D"]),
+      correctAnswer: z.enum(["A", "B", "C", "D"]).nullable(),
       imageSize: z.number().int().positive(),
+      imageType: z.enum(["image/png", "image/jpeg", "image/webp"]).optional(),
     }),
   ),
   createdAt: z.string(),
-  scheduledAttemptDate: z.iso.date(),
+  scheduledAttemptDate: z.iso.date().optional(),
   attemptStartedOn: z.iso.date().optional(),
   remoteImagesAvailable: z.literal(true),
 });
@@ -46,7 +47,8 @@ export type RemotePracticePaper = Omit<PracticePaper, "questions"> & {
     subject: PracticeSubject;
     image: Blob;
     imageSize: number;
-    correctAnswer: PracticeAnswer;
+    correctAnswer: PracticeAnswer | null;
+    imageType: string;
   }>;
   remoteImagesAvailable: true;
 };
@@ -68,7 +70,9 @@ async function readJsonResponse(response: Response, fallback: string) {
   try {
     body = await response.json();
   } catch {
-    throw new Error("The scheduled-paper service returned an invalid response.");
+    throw new Error(
+      `The practice-paper service returned an unreadable response (HTTP ${response.status}).`,
+    );
   }
   if (!response.ok) {
     throw new Error(getResponseError(body, fallback));
@@ -88,17 +92,18 @@ function parseRemotePaper(value: unknown): RemotePracticePaper {
     questions: paper.questions.map((question) => ({
       ...question,
       image: new Blob(),
+      imageType: question.imageType ?? "image/png",
     })),
   };
 }
 
-export async function listRemoteScheduledPapers() {
+export async function listRemotePracticePapers() {
   const response = await fetch("/api/cbt/papers", {
     cache: "no-store",
   });
   const body = await readJsonResponse(
     response,
-    "Could not load scheduled papers from your other devices.",
+    "Could not load practice papers from the database.",
   );
   const parsed = z.array(remotePaperSchema).safeParse(body);
   if (!parsed.success) {
@@ -107,11 +112,63 @@ export async function listRemoteScheduledPapers() {
   return parsed.data.map((paper) => parseRemotePaper(paper));
 }
 
-export async function syncScheduledPracticePaper(paper: PracticePaper) {
-  if (!paper.scheduledAttemptDate) {
-    throw new Error("Only scheduled practice papers can be synced.");
+async function compressQuestionImage(image: Blob) {
+  if (image.size <= 32 * 1024) {
+    return {
+      image,
+      imageType: image.type || "image/png",
+    };
   }
-  const images = paper.questions.map((question) => question.image);
+  const bitmap = await createImageBitmap(image);
+  const maxDimension = 3000;
+  const scale = Math.min(
+    1,
+    maxDimension / bitmap.width,
+    maxDimension / bitmap.height,
+  );
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  const context = canvas.getContext("2d");
+  if (!context) {
+    bitmap.close();
+    throw new Error("Could not compress the question images for database storage.");
+  }
+  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  const compressed = await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob(
+      (blob) => {
+        canvas.width = 0;
+        canvas.height = 0;
+        if (blob) {
+          resolve(blob);
+        } else {
+          reject(new Error("Could not compress a question image."));
+        }
+      },
+      "image/webp",
+      0.9,
+    );
+  });
+  const storedImage = compressed.size < image.size ? compressed : image;
+  return {
+    image: storedImage,
+    imageType: storedImage.type || "image/png",
+  };
+}
+
+export async function syncPracticePaper(paper: PracticePaper) {
+  const compressedImages: Array<{ image: Blob; imageType: string }> = [];
+  for (const question of paper.questions) {
+    compressedImages.push(await compressQuestionImage(question.image));
+  }
+  const images = compressedImages.map(({ image }) => image);
+  if (images.reduce((total, image) => total + image.size, 0) > 60 * 1024 * 1024) {
+    throw new Error(
+      "This paper's compressed question images are still over the 60 MB database limit.",
+    );
+  }
   const metadata = {
     id: paper.id,
     title: paper.title,
@@ -122,13 +179,16 @@ export async function syncScheduledPracticePaper(paper: PracticePaper) {
     ...(paper.chapterNamesBySubject
       ? { chapterNamesBySubject: paper.chapterNamesBySubject }
       : {}),
-    answerKeyVerification: paper.answerKeyVerification,
+    ...(paper.answerKeyVerification
+      ? { answerKeyVerification: paper.answerKeyVerification }
+      : {}),
     questions: paper.questions.map((question, index) => ({
       id: question.id,
       number: question.number,
       subject: question.subject,
       correctAnswer: question.correctAnswer,
       imageSize: images[index].size,
+      imageType: compressedImages[index].imageType,
     })),
     createdAt: paper.createdAt,
     scheduledAttemptDate: paper.scheduledAttemptDate,
@@ -148,7 +208,7 @@ export async function syncScheduledPracticePaper(paper: PracticePaper) {
     body: formData,
   });
   return parseRemotePaper(
-    await readJsonResponse(response, "Could not sync this scheduled paper."),
+    await readJsonResponse(response, "Could not save this practice paper to the database."),
   );
 }
 
@@ -211,7 +271,11 @@ export async function loadRemotePaperImages(paper: RemotePracticePaper) {
     ...paper,
     remoteImagesAvailable: false,
     questions: paper.questions.map((question) => {
-      const image = bundle.slice(offset, offset + question.imageSize, "image/png");
+      const image = bundle.slice(
+        offset,
+        offset + question.imageSize,
+        question.imageType ?? "image/png",
+      );
       offset += question.imageSize;
       return { ...question, image };
     }),

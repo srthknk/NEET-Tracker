@@ -4,6 +4,7 @@ import Image from "next/image";
 import {
   ArrowLeft,
   ArrowRight,
+  Bell,
   BookOpen,
   CalendarDays,
   Check,
@@ -49,23 +50,27 @@ import {
   type PdfPagePreview,
 } from "@/lib/cbt-pdf";
 import {
-  deletePracticePaper,
-  deleteExpiredPracticePapers,
+  clearLegacyPracticePapers,
+  isPracticePaperExpired,
   isValidPracticeDateKey,
-  listPracticePapers,
-  recordPracticePaperAttemptStart,
-  savePracticePaper,
-  schedulePracticePaper,
+  listLegacyPracticePapers,
   type PracticePaper,
   type PracticeQuestion,
   type PracticeTestType,
 } from "@/lib/cbt-storage";
 import {
+  listPracticePaperNotifications,
+  markAllPracticePaperNotificationsRead,
+  markPracticePaperNotificationRead,
+  type PracticePaperNotification,
+} from "@/lib/cbt-paper-notifications";
+import {
   deleteRemotePracticePaper,
-  listRemoteScheduledPapers,
+  listRemotePracticePapers,
   loadRemotePaperImages,
   recordRemotePracticePaperAttemptStart,
-  syncScheduledPracticePaper,
+  scheduleRemotePracticePaper,
+  syncPracticePaper,
   type RemotePracticePaper,
 } from "@/lib/cbt-paper-sync";
 import { getDateKey } from "@/lib/discipline";
@@ -383,6 +388,12 @@ export function CbtPractice({
 }) {
   const [view, setView] = useState<View>("library");
   const [papers, setPapers] = useState<PracticePaper[]>([]);
+  const [notifications, setNotifications] = useState<
+    PracticePaperNotification[]
+  >([]);
+  const [showNotifications, setShowNotifications] = useState(false);
+  const [notificationsError, setNotificationsError] = useState("");
+  const [isMarkingAllRead, setIsMarkingAllRead] = useState(false);
   const [loadingPaperId, setLoadingPaperId] = useState<string | null>(null);
   const [currentStudyDate, setCurrentStudyDate] = useState(today);
   const [scheduledDateDraft, setScheduledDateDraft] = useState("");
@@ -439,69 +450,66 @@ export function CbtPractice({
   const submitStarted = useRef(false);
   const intentionallyExitingFullscreen = useRef(false);
   const wasHiddenDuringAttempt = useRef(false);
+  const refreshingPapers = useRef(false);
+  const refreshingNotifications = useRef(false);
+
+  const unreadNotificationCount = notifications.filter(
+    (notification) => !notification.readAt,
+  ).length;
 
   useEffect(() => {
     let active = true;
+    const refreshNotifications = async () => {
+      if (refreshingNotifications.current) {
+        return;
+      }
+      refreshingNotifications.current = true;
+      try {
+        const nextNotifications = await listPracticePaperNotifications();
+        if (active) {
+          setNotifications(nextNotifications);
+          setNotificationsError("");
+        }
+      } catch (loadError) {
+        if (active) {
+          setNotificationsError(getErrorMessage(loadError));
+        }
+      } finally {
+        refreshingNotifications.current = false;
+      }
+    };
     const refreshPapers = async () => {
+      if (refreshingPapers.current) {
+        return;
+      }
+      refreshingPapers.current = true;
       try {
         const studyDate = getDateKey(new Date());
-        const expiredIds = await deleteExpiredPracticePapers(studyDate);
         if (!active) {
           return;
         }
         setCurrentStudyDate(studyDate);
-        const expired = new Set(expiredIds);
-        const localPapers = (await listPracticePapers()).filter(
-          (paper) => !expired.has(paper.id),
+        const allLegacyPapers = await listLegacyPracticePapers();
+        const legacyPapers = allLegacyPapers.filter(
+          (paper) => !isPracticePaperExpired(paper, studyDate),
         );
-        const remotePapers = await listRemoteScheduledPapers();
-        const remoteIds = new Set(remotePapers.map((paper) => paper.id));
-        for (const paper of localPapers) {
-          if (paper.scheduledAttemptDate && !remoteIds.has(paper.id)) {
-            const syncedPaper = await syncScheduledPracticePaper(paper);
-            remotePapers.push(syncedPaper);
-            remoteIds.add(paper.id);
+        const remotePapers = await listRemotePracticePapers();
+        const remoteById = new Map(
+          remotePapers.map((paper) => [paper.id, paper]),
+        );
+        for (const paper of legacyPapers) {
+          if (!remoteById.has(paper.id)) {
+            remoteById.set(paper.id, await syncPracticePaper(paper));
           }
         }
-        const localById = new Map(localPapers.map((paper) => [paper.id, paper]));
-        const merged: PracticePaper[] = remotePapers.map((remotePaper) => {
-          const localPaper = localById.get(remotePaper.id);
-          if (!localPaper) {
-            return remotePaper;
-          }
-          const localQuestions = new Map(
-            localPaper.questions.map((question) => [question.id, question]),
-          );
-          const questions = remotePaper.questions.map((question) => {
-            const localQuestion = localQuestions.get(question.id);
-            return localQuestion?.image.size === question.imageSize
-              ? { ...question, image: localQuestion.image }
-              : question;
-          });
-          const mergedPaper: PracticePaper = {
-            ...remotePaper,
-            ...localPaper,
-            scheduledAttemptDate: remotePaper.scheduledAttemptDate,
-            remoteImagesAvailable: questions.some(
-              (question) => question.image.size === 0,
-            ),
-            questions,
-          };
-          if (remotePaper.attemptStartedOn) {
-            mergedPaper.attemptStartedOn = remotePaper.attemptStartedOn;
-          } else {
-            delete mergedPaper.attemptStartedOn;
-          }
-          return mergedPaper;
-        });
-        for (const localPaper of localPapers) {
-          if (!remoteIds.has(localPaper.id)) {
-            merged.push(localPaper);
-          }
+        if (allLegacyPapers.length > 0) {
+          await clearLegacyPracticePapers();
         }
         if (active) {
           setPapers(
-            merged.sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+            [...remoteById.values()].sort((a, b) =>
+              b.createdAt.localeCompare(a.createdAt),
+            ),
           );
           setLibraryError("");
         }
@@ -509,14 +517,18 @@ export function CbtPractice({
         if (active) {
           setLibraryError(getErrorMessage(loadError));
         }
+      } finally {
+        refreshingPapers.current = false;
       }
     };
     const checkMissedDates = () => {
       if (document.visibilityState === "visible") {
         void refreshPapers();
+        void refreshNotifications();
       }
     };
     void refreshPapers();
+    void refreshNotifications();
     const intervalId = window.setInterval(checkMissedDates, 60_000);
     window.addEventListener("focus", checkMissedDates);
     document.addEventListener("visibilitychange", checkMissedDates);
@@ -527,6 +539,19 @@ export function CbtPractice({
       document.removeEventListener("visibilitychange", checkMissedDates);
     };
   }, []);
+
+  useEffect(() => {
+    if (!showNotifications) {
+      return;
+    }
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setShowNotifications(false);
+      }
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [showNotifications]);
 
   useEffect(() => {
     if (!isFullscreen) {
@@ -975,10 +1000,7 @@ export function CbtPractice({
     };
 
     try {
-      if (paper.scheduledAttemptDate) {
-        await syncScheduledPracticePaper(paper);
-      }
-      await savePracticePaper(paper);
+      await syncPracticePaper(paper);
       setPapers((current) =>
         [paper, ...current].sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
       );
@@ -999,18 +1021,49 @@ export function CbtPractice({
     const paper = papers.find((item) => item.id === paperId);
     if (
       !paper ||
-      !window.confirm(`Remove "${paper.title}" and its local question images from this browser?`)
+      !window.confirm(`Remove "${paper.title}" and its saved question images?`)
     ) {
       return;
     }
     try {
-      if (paper.scheduledAttemptDate) {
-        await deleteRemotePracticePaper(paper.id);
-      }
-      await deletePracticePaper(paperId);
+      await deleteRemotePracticePaper(paperId);
       setPapers((current) => current.filter((item) => item.id !== paperId));
     } catch (deleteError) {
       setLibraryError(getErrorMessage(deleteError));
+    }
+  }
+
+  async function markNotificationRead(notificationId: string) {
+    try {
+      const { readAt } =
+        await markPracticePaperNotificationRead(notificationId);
+      setNotifications((current) =>
+        current.map((notification) =>
+          notification.id === notificationId
+            ? { ...notification, readAt }
+            : notification,
+        ),
+      );
+      setNotificationsError("");
+    } catch (readError) {
+      setNotificationsError(getErrorMessage(readError));
+    }
+  }
+
+  async function markAllNotificationsRead() {
+    setIsMarkingAllRead(true);
+    try {
+      const readAt = await markAllPracticePaperNotificationsRead();
+      setNotifications((current) =>
+        current.map((notification) => notification.readAt
+          ? notification
+          : { ...notification, readAt }),
+      );
+      setNotificationsError("");
+    } catch (readError) {
+      setNotificationsError(getErrorMessage(readError));
+    } finally {
+      setIsMarkingAllRead(false);
     }
   }
 
@@ -1021,13 +1074,17 @@ export function CbtPractice({
       return;
     }
     try {
-      const scheduledPaper = { ...paper, scheduledAttemptDate: scheduledDate };
-      await syncScheduledPracticePaper(scheduledPaper);
-      await schedulePracticePaper(paper.id, scheduledDate, getDateKey(new Date()));
+      const scheduledPaper = await scheduleRemotePracticePaper(
+        paper.id,
+        scheduledDate,
+      );
       setPapers((current) =>
         current.map((item) =>
           item.id === paper.id
-            ? { ...scheduledPaper, remoteImagesAvailable: false }
+            ? {
+                ...item,
+                scheduledAttemptDate: scheduledPaper.scheduledAttemptDate,
+              }
             : item,
         ),
       );
@@ -1086,7 +1143,6 @@ export function CbtPractice({
         paperWithImages = await loadRemotePaperImages(
           paper as RemotePracticePaper,
         );
-        await savePracticePaper(paperWithImages);
         setPapers((current) =>
           current.map((item) =>
             item.id === paper.id ? paperWithImages : item,
@@ -1128,17 +1184,18 @@ export function CbtPractice({
     }
     const studyDate = getDateKey(new Date());
     try {
-      if (activePaper.scheduledAttemptDate) {
-        await recordRemotePracticePaperAttemptStart(activePaper.id, studyDate);
-      }
-      const startedPaper = await recordPracticePaperAttemptStart(
+      const startedPaper = await recordRemotePracticePaperAttemptStart(
         activePaper.id,
         studyDate,
       );
-      setActivePaper(startedPaper);
+      const updatedPaper = {
+        ...activePaper,
+        attemptStartedOn: startedPaper.attemptStartedOn,
+      };
+      setActivePaper(updatedPaper);
       setPapers((current) =>
         current.map((paper) =>
-          paper.id === startedPaper.id ? startedPaper : paper,
+          paper.id === startedPaper.id ? updatedPaper : paper,
         ),
       );
     } catch (attemptError) {
@@ -2729,7 +2786,7 @@ export function CbtPractice({
                   </details>
                 ) : (
                   <p className="cbt-question-image-unavailable">
-                    Original question image is not saved in this browser.
+                    Original question image is unavailable for this paper.
                   </p>
                 )}
               </article>
@@ -3241,25 +3298,135 @@ export function CbtPractice({
             <span><Check size={14} /> {recentAttempts.length} attempts</span>
           </div>
         </div>
-        <button
-          className="primary-button"
-          onClick={() => {
-            setError("");
-            setScheduledDateDraft("");
-            setTestType(null);
-            setSubjectRanges([]);
-            setChapterNamesDraft({});
-            setView("setup");
-          }}
-          type="button"
-        >
-          <Plus size={16} />
-          Create paper
-        </button>
+        <div className="cbt-library-hero-actions">
+          <button
+            aria-label={
+              unreadNotificationCount > 0
+                ? `Notifications, ${unreadNotificationCount} unread`
+                : "Notifications"
+            }
+            className="cbt-notification-trigger"
+            onClick={() => setShowNotifications(true)}
+            type="button"
+          >
+            <Bell aria-hidden="true" size={18} />
+            <span>Notifications</span>
+            {unreadNotificationCount > 0 && (
+              <span aria-live="polite" className="cbt-notification-count">
+                {unreadNotificationCount > 99 ? "99+" : unreadNotificationCount}
+              </span>
+            )}
+          </button>
+          <button
+            className="primary-button"
+            onClick={() => {
+              setError("");
+              setScheduledDateDraft("");
+              setTestType(null);
+              setSubjectRanges([]);
+              setChapterNamesDraft({});
+              setView("setup");
+            }}
+            type="button"
+          >
+            <Plus size={16} />
+            Create paper
+          </button>
+        </div>
       </header>
 
       {libraryError && <div className="alert" role="alert">{libraryError}</div>}
       {error && <div className="alert" role="alert">{error}</div>}
+
+      {showNotifications && (
+        <div className="cbt-notification-overlay">
+          <section
+            aria-labelledby="cbt-notifications-title"
+            aria-modal="true"
+            className="cbt-notification-dialog"
+            role="dialog"
+          >
+            <header className="cbt-notification-heading">
+              <div>
+                <p className="eyebrow">Saved Across Your Devices</p>
+                <h2 id="cbt-notifications-title">Notifications</h2>
+                </div>
+              <button
+                aria-label="Close notifications"
+                className="cbt-notification-close"
+                onClick={() => setShowNotifications(false)}
+                type="button"
+              >
+                <X aria-hidden="true" size={20} />
+              </button>
+            </header>
+            {notificationsError && (
+              <p className="cbt-notification-error" role="alert">
+                {notificationsError}
+              </p>
+            )}
+            {unreadNotificationCount > 0 && (
+              <button
+                className="cbt-notification-mark-all"
+                disabled={isMarkingAllRead}
+                onClick={() => void markAllNotificationsRead()}
+                type="button"
+              >
+                {isMarkingAllRead ? "Saving…" : "Mark all as read"}
+              </button>
+            )}
+            {notifications.length > 0 ? (
+              <ul className="cbt-notification-list">
+                {notifications.map((notification) => (
+                  <li
+                    className={`cbt-notification-item${notification.readAt ? "" : " is-unread"}`}
+                    key={notification.id}
+                  >
+                    <div className="cbt-notification-item-heading">
+                      <strong>{notification.paperTitle}</strong>
+                      {!notification.readAt && (
+                        <span className="cbt-notification-unread-label">
+                          New
+                        </span>
+                      )}
+                    </div>
+                    <p>{notification.reason}</p>
+                    <p className="cbt-notification-meta">
+                      Scheduled {formatAttemptDate(notification.scheduledAttemptDate)}
+                      {" · Deleted "}
+                      <time dateTime={notification.deletedAt}>
+                        {new Intl.DateTimeFormat("en-IN", {
+                          dateStyle: "medium",
+                          timeStyle: "short",
+                          timeZone: "Asia/Kolkata",
+                        }).format(new Date(notification.deletedAt))}
+                      </time>
+                      {" IST"}
+                    </p>
+                    {!notification.readAt && (
+                      <button
+                        className="cbt-notification-mark-read"
+                        onClick={() =>
+                          void markNotificationRead(notification.id)
+                        }
+                        type="button"
+                      >
+                        Mark as read
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="cbt-notification-empty">
+                {notificationsError
+                  ? "Notifications could not be loaded."
+                  : "No Notifications Yet."}
+              </p>
+            )}
+          </section>
+        </div>
+      )}
 
       {hasPausedAttempt && activePaper && (
         <section aria-label="Paused test" className="cbt-paused-attempt">
@@ -3416,9 +3583,9 @@ export function CbtPractice({
       <div className="cbt-library-note">
         <FileText aria-hidden="true" size={18} />
         <p>
-          Scheduled papers and their question images sync across your devices.
-          Unscheduled papers stay in this browser. Missed scheduled papers are
-          deleted when Practice CBT is open or next opened.
+          Papers and compressed question images are saved in the database and
+          shared across your devices. Missed scheduled papers are deleted when
+          Practice CBT is open or next opened.
         </p>
       </div>
 
@@ -3493,7 +3660,7 @@ export function CbtPractice({
                         : "Not verified"}
                   </button>
                   <button
-                    aria-label={`Remove ${paper.title} from this browser`}
+                    aria-label={`Delete ${paper.title} from the database`}
                     className="cbt-remove-paper"
                     onClick={() => void removePaper(paper.id)}
                     type="button"
@@ -3613,7 +3780,7 @@ export function CbtPractice({
               );
             })}
           </div>
-          <p>Question images are available when the paper is saved in this browser.</p>
+          <p>Question images load from the shared paper database.</p>
         </section>
       )}
 
