@@ -645,7 +645,7 @@ Q4. D`}</pre>
         </div>
       )}
 
-      <main className="main-content">
+      <main className="main-content dashboard-grid-surface">
         <section className="welcome-row">
           <div>
             <p className="eyebrow">Your NEET 2027 plan</p>

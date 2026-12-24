@@ -59,6 +59,10 @@ import {
   type PracticeTestType,
 } from "@/lib/cbt-storage";
 import {
+  canStartScheduledAttempt,
+  getScheduledAttemptWindow,
+} from "@/lib/cbt-paper-scheduling";
+import {
   listPracticePaperNotifications,
   markAllPracticePaperNotificationsRead,
   markPracticePaperNotificationRead,
@@ -144,18 +148,31 @@ const practiceTestTypeOptions: {
     description: "A complete NEET-style paper using the standard subject sections.",
   },
 ];
+const practiceTestTypeTrendOrder: Record<PracticeTestType, number> = {
+  "part-test": 0,
+  "full-syllabus": 1,
+  custom: 2,
+};
 const answerOptions = getPracticeAnswerOptions();
 
 function getAttemptTestTypeLabel(
   attempt: CbtAttempt,
   papers: PracticePaper[],
 ) {
-  const testType =
-    attempt.testType ??
-    papers.find((paper) => paper.id === attempt.paperId)?.testType;
+  const testType = getAttemptTestType(attempt, papers);
   return (
     practiceTestTypeOptions.find((option) => option.value === testType)?.label ??
     "Legacy Test"
+  );
+}
+
+function getAttemptTestType(
+  attempt: CbtAttempt,
+  papers: PracticePaper[],
+): PracticeTestType | undefined {
+  return (
+    attempt.testType ??
+    papers.find((paper) => paper.id === attempt.paperId)?.testType
   );
 }
 
@@ -236,6 +253,17 @@ function formatAttemptDate(value: string) {
     month: "short",
     year: "numeric",
   }).format(new Date(year, month - 1, day));
+}
+
+function formatScheduledCountdown(totalSeconds: number) {
+  const days = Math.floor(totalSeconds / 86_400);
+  const hours = Math.floor((totalSeconds % 86_400) / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  const clock = [hours, minutes, seconds]
+    .map((value) => String(value).padStart(2, "0"))
+    .join(":");
+  return days > 0 ? `${days}d ${clock}` : clock;
 }
 
 function formatAttemptDuration(totalSeconds: number) {
@@ -423,6 +451,10 @@ export function CbtPractice({
   const [progress, setProgress] = useState("");
   const [error, setError] = useState("");
   const [libraryError, setLibraryError] = useState("");
+  const [selectedUpcomingPaper, setSelectedUpcomingPaper] =
+    useState<PracticePaper | null>(null);
+  const [upcomingTimerNow, setUpcomingTimerNow] = useState(0);
+  const [upcomingTimerSoundError, setUpcomingTimerSoundError] = useState("");
   const [activePaper, setActivePaper] = useState<PracticePaper | null>(null);
   const [questionIndex, setQuestionIndex] = useState(0);
   const [activeSubject, setActiveSubject] = useState<SubjectFilter>("All");
@@ -454,11 +486,83 @@ export function CbtPractice({
   const [verificationResult, setVerificationResult] =
     useState<VerifiedAnswerResult | null>(null);
   const timerDeadline = useRef(0);
+  const upcomingTimerAudioContext = useRef<AudioContext | null>(null);
   const submitStarted = useRef(false);
   const intentionallyExitingFullscreen = useRef(false);
   const wasHiddenDuringAttempt = useRef(false);
   const refreshingPapers = useRef(false);
   const refreshingNotifications = useRef(false);
+
+  useEffect(() => {
+    if (!selectedUpcomingPaper) {
+      return;
+    }
+
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setSelectedUpcomingPaper(null);
+      }
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [selectedUpcomingPaper]);
+
+  useEffect(() => {
+    if (!selectedUpcomingPaper) {
+      return;
+    }
+
+    let intervalId: number | undefined;
+    const firstTickDelay = 1000 - (Date.now() % 1000);
+    const updateTimer = () => {
+      const now = Date.now();
+      setUpcomingTimerNow(now);
+      if (
+        !selectedUpcomingPaper.scheduledAttemptDate ||
+        getScheduledAttemptWindow(
+          selectedUpcomingPaper.scheduledAttemptDate,
+          now,
+        ).status === "closed"
+      ) {
+        return;
+      }
+
+      const audioContext = upcomingTimerAudioContext.current;
+      if (!audioContext || audioContext.state !== "running") {
+        return;
+      }
+      try {
+        const startAt = audioContext.currentTime;
+        const oscillator = audioContext.createOscillator();
+        const gain = audioContext.createGain();
+        gain.gain.setValueAtTime(0.0001, startAt);
+        gain.gain.exponentialRampToValueAtTime(0.04, startAt + 0.008);
+        gain.gain.exponentialRampToValueAtTime(0.0001, startAt + 0.045);
+        oscillator.frequency.setValueAtTime(880, startAt);
+        oscillator.connect(gain);
+        gain.connect(audioContext.destination);
+        oscillator.start(startAt);
+        oscillator.stop(startAt + 0.05);
+      } catch {
+        setUpcomingTimerSoundError(
+          "The timer sound is unavailable in this browser.",
+        );
+      }
+    };
+    const timeoutId = window.setTimeout(() => {
+      updateTimer();
+      intervalId = window.setInterval(
+        updateTimer,
+        1000,
+      );
+    }, firstTickDelay);
+    return () => {
+      window.clearTimeout(timeoutId);
+      if (intervalId !== undefined) {
+        window.clearInterval(intervalId);
+      }
+    };
+  }, [selectedUpcomingPaper]);
 
   const unreadNotificationCount = notifications.filter(
     (notification) => !notification.readAt,
@@ -1110,17 +1214,58 @@ export function CbtPractice({
     }
   }
 
+  function resumeUpcomingTimerAudio() {
+    try {
+      if (!window.AudioContext) {
+        setUpcomingTimerSoundError("This browser does not support timer sounds.");
+        return;
+      }
+
+      const audioContext =
+        upcomingTimerAudioContext.current ?? new window.AudioContext();
+      upcomingTimerAudioContext.current = audioContext;
+      void audioContext
+        .resume()
+        .then(() => {
+          setUpcomingTimerSoundError("");
+        })
+        .catch(() => {
+          setUpcomingTimerSoundError(
+            "The browser blocked the timer sound. Close and reopen this window to try again.",
+          );
+        });
+    } catch {
+      setUpcomingTimerSoundError("The timer sound is unavailable in this browser.");
+    }
+  }
+
+  function openUpcomingPaper(paper: PracticePaper) {
+    setSelectedUpcomingPaper(paper);
+    setUpcomingTimerSoundError("");
+    resumeUpcomingTimerAudio();
+  }
+
   async function startPaper(paper: PracticePaper) {
     const studyDate = getDateKey(new Date());
-    if (
-      paper.scheduledAttemptDate &&
-      !paper.attemptStartedOn &&
-      paper.scheduledAttemptDate !== studyDate
-    ) {
-      setLibraryError(
-        `This paper is scheduled for ${formatAttemptDate(paper.scheduledAttemptDate)} and can only be started that day.`,
+    if (paper.scheduledAttemptDate && !paper.attemptStartedOn) {
+      const windowState = getScheduledAttemptWindow(
+        paper.scheduledAttemptDate,
+        new Date(),
       );
-      return;
+      if (paper.scheduledAttemptDate !== studyDate) {
+        setLibraryError(
+          `This paper is scheduled for ${formatAttemptDate(paper.scheduledAttemptDate)} and can only be started from 12:00 AM to 12:00 PM India time that day.`,
+        );
+        return;
+      }
+      if (windowState.status !== "open") {
+        setLibraryError(
+          windowState.status === "upcoming"
+            ? "This scheduled test opens at 12:00 AM India time."
+            : "This scheduled test's start window closed at 12:00 PM India time.",
+        );
+        return;
+      }
     }
     if (
       hasPausedAttempt &&
@@ -1587,24 +1732,66 @@ export function CbtPractice({
       ),
     [attempts, papers],
   );
-  const scoreTrend = useMemo(
+  const upcomingPapers = useMemo(
     () =>
-      recentAttempts
-        .slice(0, 8)
-        .reverse()
-        .map((attempt) => {
-          const maxScore =
-            attempt.questionResults.length * attempt.marksPerCorrect;
-          return {
-            attempt,
-            maxScore,
-            percentage:
-              maxScore > 0
-                ? Math.max(0, Math.min(100, (attempt.score / maxScore) * 100))
-                : 0,
-          };
+      availablePapers
+        .filter((paper) => paper.scheduledAttemptDate)
+        .sort((a, b) =>
+          (a.scheduledAttemptDate ?? "").localeCompare(
+            b.scheduledAttemptDate ?? "",
+          ),
+        ),
+    [availablePapers],
+  );
+  const practicePapers = useMemo(
+    () => availablePapers.filter((paper) => !paper.scheduledAttemptDate),
+    [availablePapers],
+  );
+  const scoreTrends = useMemo(
+    () =>
+      practiceTestTypeOptions
+        .slice()
+        .sort(
+          (a, b) =>
+            practiceTestTypeTrendOrder[a.value] -
+            practiceTestTypeTrendOrder[b.value],
+        )
+        .map((option) => {
+          const points = recentAttempts
+            .filter(
+              (attempt) => getAttemptTestType(attempt, papers) === option.value,
+            )
+            .slice(0, 8)
+            .reverse()
+            .map((attempt, index, history) => {
+              const maxScore =
+                attempt.questionResults.length * attempt.marksPerCorrect;
+              const percentage =
+                maxScore > 0
+                  ? Math.max(
+                      0,
+                      Math.min(100, (attempt.score / maxScore) * 100),
+                    )
+                  : 0;
+              return {
+                attempt,
+                maxScore,
+                percentage,
+                x:
+                  history.length === 1
+                    ? 408
+                    : 54 + (index * 714) / (history.length - 1),
+                y: 174 - (percentage / 100) * 140,
+              };
+            });
+          const latestChange =
+            points.length > 1
+              ? points[points.length - 1].percentage -
+                points[points.length - 2].percentage
+              : null;
+          return { ...option, points, latestChange };
         }),
-    [recentAttempts],
+    [papers, recentAttempts],
   );
   const practiceStats = useMemo(() => {
     const outcomeCounts = { correct: 0, incorrect: 0, skipped: 0, marked: 0 };
@@ -1659,23 +1846,6 @@ export function CbtPractice({
     practiceStats.outcomeCounts.correct +
     practiceStats.outcomeCounts.incorrect +
     practiceStats.outcomeCounts.skipped;
-  const scoreTrendPoints = scoreTrend.map((item, index) => ({
-    ...item,
-    x:
-      scoreTrend.length === 1
-        ? 408
-        : 54 + (index * 714) / (scoreTrend.length - 1),
-    y: 198 - (item.percentage / 100) * 156,
-  }));
-  const scoreTrendPath = scoreTrendPoints
-    .map((point) => `${point.x},${point.y}`)
-    .join(" ");
-  const latestTrendChange =
-    scoreTrend.length > 1
-      ? scoreTrend[scoreTrend.length - 1].percentage -
-        scoreTrend[scoreTrend.length - 2].percentage
-      : null;
-
   if (
     (view === "instructions" || view === "test-details") &&
     activePaper
@@ -2411,7 +2581,10 @@ export function CbtPractice({
     ];
 
     return (
-      <section aria-labelledby="cbt-result-title" className="cbt-result-page">
+      <section
+        aria-labelledby="cbt-result-title"
+        className="cbt-result-page dashboard-grid-surface"
+      >
         <div className="cbt-result-back">
           <button
             className="text-button"
@@ -3331,8 +3504,183 @@ export function CbtPractice({
     );
   }
 
+  const renderPaperCard = (paper: PracticePaper, isScheduled: boolean) => {
+    const hasVerifiedKey = paper.answerKeyVerification?.verified === true;
+    const canStartOnDate =
+      !paper.scheduledAttemptDate ||
+      Boolean(paper.attemptStartedOn) ||
+      canStartScheduledAttempt(paper.scheduledAttemptDate);
+    const cardCopy = (
+      <div className="cbt-paper-card-copy">
+        <h3>{paper.title}</h3>
+        <p>
+          {paper.questions.length} questions · {paper.durationMinutes} min
+          {" · "}{practiceTestTypeOptions.find((option) => option.value === paper.testType)?.label ?? "Test"}
+        </p>
+        {paper.scheduledAttemptDate && (
+          <p>
+            Attempt date: {formatAttemptDate(paper.scheduledAttemptDate)}
+            {paper.attemptStartedOn === paper.scheduledAttemptDate
+              ? " · Attempt started; paper kept"
+              : " · Fixed"}
+          </p>
+        )}
+        {!paper.scheduledAttemptDate && paper.attemptStartedOn && (
+          <p>Attempt started {formatAttemptDate(paper.attemptStartedOn)} · Paper kept</p>
+        )}
+        <p
+          className={
+            hasVerifiedKey ? "cbt-paper-verified" : "cbt-paper-unverified"
+          }
+        >
+          {hasVerifiedKey
+            ? "System answer-key check passed"
+            : "Re-import required · answer key not checked"}
+        </p>
+      </div>
+    );
+    const scheduledCardCopy = (
+      <span className="cbt-paper-card-copy">
+        <span className="cbt-paper-card-title">{paper.title}</span>
+        <span className="cbt-paper-card-summary">
+          {paper.questions.length} questions · {paper.durationMinutes} min
+          {" · "}{practiceTestTypeOptions.find((option) => option.value === paper.testType)?.label ?? "Test"}
+        </span>
+        {paper.scheduledAttemptDate && (
+          <span className="cbt-paper-card-summary">
+            Attempt date: {formatAttemptDate(paper.scheduledAttemptDate)}
+            {paper.attemptStartedOn === paper.scheduledAttemptDate
+              ? " · Attempt started; paper kept"
+              : " · Fixed"}
+          </span>
+        )}
+        <span
+          className={
+            hasVerifiedKey ? "cbt-paper-verified" : "cbt-paper-unverified"
+          }
+        >
+          {hasVerifiedKey
+            ? "System answer-key check passed"
+            : "Re-import required · answer key not checked"}
+        </span>
+      </span>
+    );
+
+    return (
+      <article className="cbt-paper-card" key={paper.id}>
+        {isScheduled ? (
+          <button
+            aria-label={`View details for ${paper.title}`}
+            className="cbt-paper-card-details"
+            onClick={() => {
+              openUpcomingPaper(paper);
+              setUpcomingTimerNow(Date.now());
+            }}
+            type="button"
+          >
+            <span className="cbt-paper-card-icon"><FileText size={20} /></span>
+            {scheduledCardCopy}
+          </button>
+        ) : (
+          <>
+            <div className="cbt-paper-card-icon"><FileText size={20} /></div>
+            {cardCopy}
+          </>
+        )}
+        <button
+          aria-label={`Start ${paper.title}`}
+          className="primary-button"
+          disabled={
+            !hasVerifiedKey ||
+            !canStartOnDate ||
+            loadingPaperId === paper.id
+          }
+          onClick={() => startPaper(paper)}
+          type="button"
+        >
+          {loadingPaperId === paper.id
+            ? "Loading paper…"
+            : !canStartOnDate
+            ? paper.scheduledAttemptDate &&
+              paper.scheduledAttemptDate > currentStudyDate
+              ? `Starts ${formatAttemptDate(paper.scheduledAttemptDate)}`
+              : "Window closed"
+            : hasVerifiedKey
+              ? "Start test"
+              : "Not verified"}
+        </button>
+        <button
+          aria-label={`Delete ${paper.title} from the database`}
+          className="cbt-remove-paper"
+          onClick={() => void removePaper(paper.id)}
+          type="button"
+        >
+          <Trash2 size={16} />
+        </button>
+        {!isScheduled && !paper.attemptStartedOn && (
+          <div className="cbt-paper-schedule">
+            <label className="field">
+              Schedule attempt date
+              <input
+                min={currentStudyDate}
+                onChange={(event) =>
+                  setPaperScheduleDrafts((current) => ({
+                    ...current,
+                    [paper.id]: event.target.value,
+                  }))
+                }
+                type="date"
+                value={paperScheduleDrafts[paper.id] ?? ""}
+              />
+            </label>
+            <button
+              className="outline-button"
+              disabled={!paperScheduleDrafts[paper.id]}
+              onClick={() => void scheduleExistingPaper(paper)}
+              type="button"
+            >
+              Set date
+            </button>
+            <small>
+              India time. If the test is not started that day, this paper will
+              be deleted.
+            </small>
+          </div>
+        )}
+      </article>
+    );
+  };
+  const selectedUpcomingSubjectCounts =
+    selectedUpcomingPaper?.questions.reduce<
+      Partial<Record<PracticeSubject, number>>
+    >((counts, question) => {
+      counts[question.subject] = (counts[question.subject] ?? 0) + 1;
+      return counts;
+    }, {}) ?? {};
+  const selectedUpcomingSyllabus = Object.entries(
+    selectedUpcomingPaper?.chapterNamesBySubject ?? {},
+  )
+    .map(([subject, chapters]) => ({
+      subject,
+      chapters: chapters
+        .split(/[,\n;]/)
+        .map((chapter) => chapter.trim())
+        .filter(Boolean),
+    }))
+    .filter(({ chapters }) => chapters.length > 0);
+  const selectedUpcomingWindow =
+    selectedUpcomingPaper?.scheduledAttemptDate && upcomingTimerNow > 0
+      ? getScheduledAttemptWindow(
+          selectedUpcomingPaper.scheduledAttemptDate,
+          upcomingTimerNow,
+        )
+      : null;
+
   return (
-    <section aria-labelledby="cbt-library-title" className="cbt-library">
+    <section
+      aria-labelledby="cbt-library-title"
+      className="cbt-library dashboard-grid-surface"
+    >
       <header className="cbt-library-hero">
         <div className="cbt-library-hero-copy">
           <p className="eyebrow">Computer-based practice</p>
@@ -3385,6 +3733,186 @@ export function CbtPractice({
 
       {libraryError && <div className="alert" role="alert">{libraryError}</div>}
       {error && <div className="alert" role="alert">{error}</div>}
+
+      {selectedUpcomingPaper && (
+        <div
+          className="cbt-upcoming-overlay"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) {
+              setSelectedUpcomingPaper(null);
+            }
+          }}
+        >
+          <section
+            aria-labelledby="cbt-upcoming-paper-title"
+            aria-modal="true"
+            className="cbt-upcoming-dialog"
+            role="dialog"
+          >
+            <header className="cbt-notification-heading">
+              <div>
+                <p className="eyebrow">Scheduled CBT</p>
+                <h2 id="cbt-upcoming-paper-title">
+                  {selectedUpcomingPaper.title}
+                </h2>
+                <p>
+                  {practiceTestTypeOptions.find(
+                    (option) => option.value === selectedUpcomingPaper.testType,
+                  )?.label ?? "Practice test"}
+                </p>
+              </div>
+              <button
+                aria-label="Close test details"
+                autoFocus
+                className="cbt-notification-close"
+                onClick={() => setSelectedUpcomingPaper(null)}
+                type="button"
+              >
+                <X aria-hidden="true" size={20} />
+              </button>
+            </header>
+
+            <div className="cbt-upcoming-dialog-content">
+              <div className="cbt-upcoming-timer">
+                <div>
+                  <p className="cbt-upcoming-timer-label">
+                    {!selectedUpcomingWindow
+                      ? "Synchronizing clock"
+                      : selectedUpcomingWindow.status === "upcoming"
+                      ? "Attempt window opens in"
+                      : selectedUpcomingWindow.status === "open"
+                        ? "Time left to start"
+                        : "Attempt window"}
+                  </p>
+                  <strong
+                    aria-label={
+                      !selectedUpcomingWindow
+                        ? "Synchronizing clock"
+                        : selectedUpcomingWindow.status === "closed"
+                          ? "Attempt window closed"
+                          : `${formatScheduledCountdown(selectedUpcomingWindow.secondsRemaining)} remaining`
+                    }
+                    className="cbt-upcoming-countdown"
+                    role="timer"
+                  >
+                    {!selectedUpcomingWindow
+                      ? "Syncing…"
+                      : selectedUpcomingWindow.status === "closed"
+                        ? "Window closed"
+                        : formatScheduledCountdown(
+                            selectedUpcomingWindow.secondsRemaining,
+                          )}
+                  </strong>
+                  <p className="cbt-upcoming-timer-note">
+                    Start between 12:00 AM and 12:00 PM India time.
+                  </p>
+                </div>
+              </div>
+              {upcomingTimerSoundError && (
+                <p className="cbt-upcoming-sound-error" role="status">
+                  {upcomingTimerSoundError}
+                </p>
+              )}
+
+              <dl className="cbt-upcoming-facts">
+                <div>
+                  <dt><CalendarDays size={15} /> Scheduled date</dt>
+                  <dd>
+                    {selectedUpcomingPaper.scheduledAttemptDate
+                      ? formatAttemptDate(selectedUpcomingPaper.scheduledAttemptDate)
+                      : "Not scheduled"}
+                    {" · India time"}
+                  </dd>
+                </div>
+                <div>
+                  <dt><Clock3 size={15} /> Timing</dt>
+                  <dd>
+                    12:00 AM–12:00 PM India time. Once started, you get{" "}
+                    {selectedUpcomingPaper.durationMinutes} minutes.
+                  </dd>
+                </div>
+                <div>
+                  <dt><FileText size={15} /> Paper details</dt>
+                  <dd>
+                    {selectedUpcomingPaper.questions.length} questions ·{" "}
+                    {selectedUpcomingPaper.questions.length *
+                      selectedUpcomingPaper.marksPerCorrect}{" "}
+                    maximum marks · +{selectedUpcomingPaper.marksPerCorrect}{" "}
+                    correct / −{selectedUpcomingPaper.negativeMarksPerWrong}{" "}
+                    incorrect
+                  </dd>
+                </div>
+                <div>
+                  <dt><Check size={15} /> Answer key</dt>
+                  <dd>
+                    {selectedUpcomingPaper.answerKeyVerification?.verified
+                      ? "System verification passed"
+                      : "Not verified yet"}
+                  </dd>
+                </div>
+              </dl>
+
+              <section
+                aria-labelledby="cbt-upcoming-syllabus-title"
+                className="cbt-upcoming-syllabus"
+              >
+                <h3 id="cbt-upcoming-syllabus-title">Syllabus</h3>
+                {selectedUpcomingSyllabus.length > 0 ? (
+                  <ul className="cbt-upcoming-syllabus-list">
+                    {selectedUpcomingSyllabus.map(({ subject, chapters }) => (
+                      <li className="cbt-upcoming-subject" key={subject}>
+                        <strong>{subject}</strong>
+                        <ul>
+                          {chapters.map((chapter) => (
+                            <li key={chapter}>{chapter}</li>
+                          ))}
+                        </ul>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <>
+                    <p>
+                      No chapter-specific syllabus was entered for this paper.
+                      The subject-wise question split is:
+                    </p>
+                    <ul className="cbt-upcoming-syllabus-list cbt-upcoming-subject-counts">
+                      {Object.entries(selectedUpcomingSubjectCounts).map(
+                        ([subject, count]) => (
+                          <li className="cbt-upcoming-subject" key={subject}>
+                            <strong>{subject}</strong>
+                            <ul>
+                              <li>{count} questions</li>
+                            </ul>
+                          </li>
+                        ),
+                      )}
+                    </ul>
+                  </>
+                )}
+              </section>
+
+              <aside className="cbt-upcoming-encouragement">
+                <p>
+                  “Stay calm, trust your preparation, and give every question
+                  your best.”
+                </p>
+                <strong>All the best, {candidateName}!</strong>
+              </aside>
+            </div>
+
+            <footer className="cbt-upcoming-dialog-actions">
+              <button
+                className="primary-button"
+                onClick={() => setSelectedUpcomingPaper(null)}
+                type="button"
+              >
+                Got it
+              </button>
+            </footer>
+          </section>
+        </div>
+      )}
 
       {showNotifications && (
         <div className="cbt-notification-overlay">
@@ -3520,67 +4048,87 @@ export function CbtPractice({
       </section>
 
       <section aria-label="Practice performance graphs" className="cbt-practice-analytics">
-        <article className="cbt-practice-graph-card cbt-score-trend-card">
-          <div className="cbt-practice-graph-heading">
-            <div>
-              <p className="eyebrow">Recent performance</p>
-              <h3>Marks trend</h3>
-              <p>Score out of each paper’s maximum, shown as a percentage.</p>
-            </div>
-            {latestTrendChange !== null && (
-              <span
-                className={`cbt-trend-change${latestTrendChange > 0 ? " is-up" : latestTrendChange < 0 ? " is-down" : ""}`}
-              >
-                {latestTrendChange > 0 ? "+" : ""}
-                {latestTrendChange.toFixed(1)} pp
-                <small>vs previous test</small>
-              </span>
-            )}
-          </div>
-          {scoreTrend.length > 0 ? (
-            <div className="cbt-score-trend-chart">
-              <svg
-                aria-label="Marks trend for recent practice tests"
-                role="img"
-                viewBox="0 0 800 244"
-                preserveAspectRatio="none"
-              >
-                {[42, 81, 120, 159, 198].map((y, index) => (
-                  <g key={y}>
-                    <line x1="48" x2="780" y1={y} y2={y} />
-                    <text x="4" y={y + 4}>{100 - index * 25}%</text>
-                  </g>
-                ))}
-                {scoreTrendPoints.length > 1 && (
-                  <polyline points={scoreTrendPath} />
+        {scoreTrends.map(({ value, label, points, latestChange }) => {
+          const scoreTrendPath = points
+            .map((point) => `${point.x},${point.y}`)
+            .join(" ");
+          return (
+            <article
+              className={`cbt-practice-graph-card cbt-score-trend-card is-${value}`}
+              key={value}
+            >
+              <div className="cbt-practice-graph-heading">
+                <div>
+                  <p className="eyebrow">Separate performance</p>
+                  <h3>{label} trend</h3>
+                  <p>Normalized score · latest {points.length} tests</p>
+                </div>
+                {latestChange !== null && (
+                  <span
+                    className={`cbt-trend-change${latestChange > 0 ? " is-up" : latestChange < 0 ? " is-down" : ""}`}
+                  >
+                    {latestChange > 0 ? "+" : ""}
+                    {latestChange.toFixed(1)} pp
+                    <small>vs previous</small>
+                  </span>
                 )}
-                {scoreTrendPoints.map(({ attempt, maxScore, percentage, x, y }) => (
-                  <g key={attempt.id}>
-                    <circle cx={x} cy={y} r="5">
-                      <title>
-                        {attempt.paperName}: {attempt.score}/{maxScore} ({Math.round(percentage)}%)
-                      </title>
-                    </circle>
-                    <text className="cbt-score-trend-value" textAnchor="middle" x={x} y={Math.max(20, y - 12)}>
-                      {attempt.score}
-                    </text>
-                    <text className="cbt-score-trend-date" textAnchor="middle" x={x} y="230">
-                      {new Intl.DateTimeFormat("en-IN", {
-                        day: "numeric",
-                        month: "short",
-                      }).format(new Date(`${attempt.attemptedOn}T00:00:00`))}
-                    </text>
-                  </g>
-                ))}
-              </svg>
-            </div>
-          ) : (
-            <div className="cbt-practice-graph-empty">
-              <span><Trophy size={20} /></span>
-              <p>Complete a practice test to start your marks trend.</p>
-            </div>
-          )}
-        </article>
+              </div>
+              {points.length > 0 ? (
+                <div className="cbt-score-trend-chart">
+                  <svg
+                    aria-label={`${label} normalized score trend`}
+                    preserveAspectRatio="none"
+                    role="img"
+                    viewBox="0 0 800 220"
+                  >
+                    {[34, 69, 104, 139, 174].map((y, index) => (
+                      <g key={y}>
+                        <line x1="48" x2="780" y1={y} y2={y} />
+                        <text x="4" y={y + 4}>{100 - index * 25}%</text>
+                      </g>
+                    ))}
+                    {points.length > 1 && (
+                      <polyline points={scoreTrendPath} />
+                    )}
+                    {points.map(({ attempt, maxScore, percentage, x, y }) => (
+                      <g key={attempt.id}>
+                        <circle cx={x} cy={y} r="5">
+                          <title>
+                            {attempt.paperName}: {attempt.score}/{maxScore} ({percentage.toFixed(1)}%)
+                          </title>
+                        </circle>
+                        <text
+                          className="cbt-score-trend-value"
+                          textAnchor="middle"
+                          x={x}
+                          y={Math.max(18, y - 11)}
+                        >
+                          {Math.round(percentage)}%
+                        </text>
+                        <text
+                          className="cbt-score-trend-date"
+                          textAnchor="middle"
+                          x={x}
+                          y="207"
+                        >
+                          {new Intl.DateTimeFormat("en-IN", {
+                            day: "numeric",
+                            month: "short",
+                          }).format(new Date(`${attempt.attemptedOn}T00:00:00`))}
+                        </text>
+                      </g>
+                    ))}
+                  </svg>
+                </div>
+              ) : (
+                <div className="cbt-practice-graph-empty">
+                  <span><Trophy size={20} /></span>
+                  <p>No {label.toLowerCase()} attempts yet.</p>
+                </div>
+              )}
+            </article>
+          );
+        })}
 
         <article className="cbt-practice-graph-card cbt-outcome-card">
           <div className="cbt-practice-graph-heading">
@@ -3628,145 +4176,61 @@ export function CbtPractice({
         </article>
       </section>
 
-      <div className="cbt-library-note">
-        <FileText aria-hidden="true" size={18} />
-        <p>
-          Papers and compressed question images are saved in the database and
-          shared across your devices. Missed scheduled papers are deleted when
-          Practice CBT is open or next opened.
-        </p>
-      </div>
-
-      <section aria-label="Practice papers" className="cbt-paper-library-section">
-        <div className="cbt-library-section-heading">
-          <div>
-            <h3>Your practice papers</h3>
-            <p>Only papers with a complete system answer-key check can be started.</p>
-          </div>
-          <span>{availablePapers.length} {availablePapers.length === 1 ? "paper" : "papers"}</span>
-        </div>
-        {availablePapers.length > 0 ? (
-          <div className="cbt-paper-library">
-            {availablePapers.map((paper) => {
-              const hasVerifiedKey = paper.answerKeyVerification?.verified === true;
-              const canStartOnDate =
-                !paper.scheduledAttemptDate ||
-                Boolean(paper.attemptStartedOn) ||
-                paper.scheduledAttemptDate === currentStudyDate;
-              return (
-                <article className="cbt-paper-card" key={paper.id}>
-                  <div className="cbt-paper-card-icon"><FileText size={20} /></div>
-                  <div className="cbt-paper-card-copy">
-                    <h3>{paper.title}</h3>
-                    <p>
-                      {paper.questions.length} questions · {paper.durationMinutes} min
-                      {" · "}{practiceTestTypeOptions.find((option) => option.value === paper.testType)?.label ?? "Test"}
-                    </p>
-                    {paper.scheduledAttemptDate && (
-                      <p>
-                        Attempt date: {formatAttemptDate(paper.scheduledAttemptDate)}
-                        {paper.attemptStartedOn === paper.scheduledAttemptDate
-                          ? " · Attempt started; paper kept"
-                          : " · Fixed"}
-                      </p>
-                    )}
-                    {!paper.scheduledAttemptDate && paper.attemptStartedOn && (
-                      <p>Attempt started {formatAttemptDate(paper.attemptStartedOn)} · Paper kept</p>
-                    )}
-                    <p
-                      className={
-                        hasVerifiedKey
-                          ? "cbt-paper-verified"
-                          : "cbt-paper-unverified"
-                      }
-                    >
-                      {hasVerifiedKey
-                        ? "System answer-key check passed"
-                        : "Re-import required · answer key not checked"}
-                    </p>
-                  </div>
-                  <button
-                    aria-label={`Start ${paper.title}`}
-                    className="primary-button"
-                    disabled={
-                      !hasVerifiedKey ||
-                      !canStartOnDate ||
-                      loadingPaperId === paper.id
-                    }
-                    onClick={() => startPaper(paper)}
-                    type="button"
-                  >
-                    {loadingPaperId === paper.id
-                      ? "Loading paper…"
-                      : !canStartOnDate
-                      ? paper.scheduledAttemptDate &&
-                        paper.scheduledAttemptDate > currentStudyDate
-                        ? `Starts ${formatAttemptDate(paper.scheduledAttemptDate)}`
-                        : "Date passed"
-                      : hasVerifiedKey
-                        ? "Start test"
-                        : "Not verified"}
-                  </button>
-                  <button
-                    aria-label={`Delete ${paper.title} from the database`}
-                    className="cbt-remove-paper"
-                    onClick={() => void removePaper(paper.id)}
-                    type="button"
-                  >
-                    <Trash2 size={16} />
-                  </button>
-                  {!paper.scheduledAttemptDate && !paper.attemptStartedOn ? (
-                    <div className="cbt-paper-schedule">
-                      <label className="field">
-                        Schedule attempt date
-                        <input
-                          min={currentStudyDate}
-                          onChange={(event) =>
-                            setPaperScheduleDrafts((current) => ({
-                              ...current,
-                              [paper.id]: event.target.value,
-                            }))
-                          }
-                          type="date"
-                          value={paperScheduleDrafts[paper.id] ?? ""}
-                        />
-                      </label>
-                      <button
-                        className="outline-button"
-                        disabled={!paperScheduleDrafts[paper.id]}
-                        onClick={() => void scheduleExistingPaper(paper)}
-                        type="button"
-                      >
-                        Set date
-                      </button>
-                      <small>
-                        India time. If the test is not started that day, this
-                        paper will be deleted.
-                      </small>
-                    </div>
-                  ) : null}
-                </article>
-              );
-            })}
-          </div>
-        ) : (
-          <div className="cbt-library-empty">
-            <span><BookOpen size={22} /></span>
+      {upcomingPapers.length > 0 && (
+        <section
+          aria-label="Upcoming tests"
+          className="cbt-paper-library-section"
+        >
+          <div className="cbt-library-section-heading">
             <div>
-              <h3>
-                {recentAttempts.length > 0
-                  ? "No unattempted practice papers"
-                  : "Build your first practice paper"}
-              </h3>
-              <p>
-                Unattempted papers are listed here. Import question and
-                answer-key PDFs, remove solution pages, then verify the key.
-                Use the Create paper button above to get started.
-              </p>
+              <h3>Upcoming tests</h3>
+              <p>Open a scheduled test to review its syllabus and instructions.</p>
             </div>
+            <span>{upcomingPapers.length} {upcomingPapers.length === 1 ? "test" : "tests"}</span>
           </div>
-        )}
-      </section>
+          <div className="cbt-paper-library">
+            {upcomingPapers.map((paper) => renderPaperCard(paper, true))}
+          </div>
+        </section>
+      )}
+
+      {(practicePapers.length > 0 || upcomingPapers.length === 0) && (
+        <section
+          aria-label="Practice papers"
+          className="cbt-paper-library-section"
+        >
+          <div className="cbt-library-section-heading">
+            <div>
+              <h3>Your practice papers</h3>
+              <p>Only papers with a complete system answer-key check can be started.</p>
+            </div>
+            {practicePapers.length > 0 && (
+              <span>{practicePapers.length} {practicePapers.length === 1 ? "paper" : "papers"}</span>
+            )}
+          </div>
+          {practicePapers.length > 0 ? (
+            <div className="cbt-paper-library">
+              {practicePapers.map((paper) => renderPaperCard(paper, false))}
+            </div>
+          ) : (
+            <div className="cbt-library-empty">
+              <span><BookOpen size={22} /></span>
+              <div>
+                <h3>
+                  {recentAttempts.length > 0
+                    ? "No unattempted practice papers"
+                    : "Build your first practice paper"}
+                </h3>
+                <p>
+                  Unattempted papers are listed here. Import question and
+                  answer-key PDFs, remove solution pages, then verify the key.
+                  Use the Create paper button above to get started.
+                </p>
+              </div>
+            </div>
+          )}
+        </section>
+      )}
 
       {recentAttempts.length > 0 && (
         <section aria-label="CBT attempt archive" className="cbt-attempt-archive">
@@ -3780,14 +4244,11 @@ export function CbtPractice({
           <div className="cbt-attempt-card-grid">
             {recentAttempts.map((attempt) => {
               const testTypeLabel = getAttemptTestTypeLabel(attempt, papers);
-              const testType =
-                attempt.testType ??
-                papers.find((paper) => paper.id === attempt.paperId)?.testType ??
-                "legacy";
+              const testType = getAttemptTestType(attempt, papers) ?? "legacy";
               return (
                 <button
                   aria-label={`View ${attempt.paperName} result, ${testTypeLabel}, ${attempt.score} marks`}
-                  className="cbt-attempt-card"
+                  className={`cbt-attempt-card is-${testType}`}
                   key={attempt.id}
                   onClick={() => openPastAttempt(attempt)}
                   type="button"
@@ -3828,7 +4289,6 @@ export function CbtPractice({
               );
             })}
           </div>
-          <p>Question images load from the shared paper database.</p>
         </section>
       )}
 

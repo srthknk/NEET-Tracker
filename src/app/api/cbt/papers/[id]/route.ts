@@ -2,6 +2,7 @@ import { GridFSBucket } from "mongodb";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getDateKey } from "@/lib/discipline";
+import { canStartScheduledAttempt } from "@/lib/cbt-paper-scheduling";
 import { getDatabase } from "@/lib/mongodb";
 import { getSession } from "@/lib/session";
 
@@ -102,6 +103,15 @@ export async function PATCH(
         paper.scheduledAttemptDate !== action.attemptStartedOn)
     ) {
       return NextResponse.json({ error: "This paper can only be started on its scheduled day." }, { status: 409 });
+    }
+    if (
+      paper.scheduledAttemptDate &&
+      !canStartScheduledAttempt(paper.scheduledAttemptDate, new Date())
+    ) {
+      return NextResponse.json(
+        { error: "Scheduled tests can only be started between 12:00 AM and 12:00 PM India time on the scheduled date." },
+        { status: 409 },
+      );
     }
     const result = await collection.updateOne(
       {
