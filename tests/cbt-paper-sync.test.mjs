@@ -117,9 +117,9 @@ test("uploads the scheduled date, question metadata, and image bundle together",
   const originalCreateImageBitmap = globalThis.createImageBitmap;
   const originalDocument = globalThis.document;
   let uploadedMetadata;
-  let uploadedImageBytes;
-  globalThis.createImageBitmap = async () => ({
-    width: 1200,
+  const uploadedChunks = new Map();
+  globalThis.createImageBitmap = async (image) => ({
+    width: image.size > 2 * 1024 * 1024 ? 4000 : 1200,
     height: 900,
     close() {},
   });
@@ -130,17 +130,37 @@ test("uploads the scheduled date, question metadata, and image bundle together",
         height: 0,
         getContext: () => ({ drawImage() {} }),
         toBlob(callback, type) {
-          callback(new Blob([new Uint8Array([9, 8])], { type }));
+          const bytes = this.width >= 3000
+            ? new Uint8Array(2 * 1024 * 1024 + 100)
+            : new Uint8Array([9, 8]);
+          callback(new Blob([bytes], { type }));
         },
       };
     },
   };
-  globalThis.fetch = async (_url, init) => {
-    const formData = init.body;
-    uploadedMetadata = JSON.parse(formData.get("paper"));
-    uploadedImageBytes = [
-      ...new Uint8Array(await formData.get("images").arrayBuffer()),
-    ];
+  globalThis.fetch = async (url, init) => {
+    if (url === "/api/cbt/papers/upload") {
+      uploadedMetadata = JSON.parse(init.body);
+      return Response.json({
+        uploadId: remotePaper.id,
+        chunkSize: 2 * 1024 * 1024,
+        chunkCount: 2,
+      });
+    }
+    if (url.includes("/chunks/")) {
+      const index = Number(url.split("/").pop());
+      const bytes = new Uint8Array(await init.body.arrayBuffer());
+      uploadedChunks.set(index, bytes);
+      return Response.json({
+        ok: true,
+        index,
+        bytes: bytes.length,
+      });
+    }
+    assert.equal(
+      url,
+      `/api/cbt/papers/upload/${remotePaper.id}/complete`,
+    );
     return Response.json(remotePaper);
   };
   try {
@@ -152,7 +172,9 @@ test("uploads the scheduled date, question metadata, and image bundle together",
         image: new Blob(
           [
             new Uint8Array(
-              index === 0 ? new Array(40_000).fill(1) : [4, 5],
+              index === 0
+                ? new Array(40_000).fill(1)
+                : new Uint8Array(2 * 1024 * 1024 + 17).fill(4),
             ),
           ],
           { type: "image/png" },
@@ -162,13 +184,18 @@ test("uploads the scheduled date, question metadata, and image bundle together",
     assert.equal(uploadedMetadata.scheduledAttemptDate, "2026-12-25");
     assert.deepEqual(
       uploadedMetadata.questions.map((question) => question.imageSize),
-      [2, 2],
+      [2, 2 * 1024 * 1024 + 17],
     );
     assert.deepEqual(
       uploadedMetadata.questions.map((question) => question.imageType),
       ["image/webp", "image/png"],
     );
-    assert.deepEqual(uploadedImageBytes, [9, 8, 4, 5]);
+    assert.deepEqual(
+      [...uploadedChunks.values()].map((chunk) => chunk.length).sort((a, b) => a - b),
+      [19, 2 * 1024 * 1024],
+    );
+    assert.deepEqual([...uploadedChunks.get(0).slice(0, 4)], [9, 8, 4, 4]);
+    assert.equal(uploadedChunks.get(1)[uploadedChunks.get(1).length - 1], 4);
   } finally {
     globalThis.fetch = originalFetch;
     globalThis.createImageBitmap = originalCreateImageBitmap;
@@ -184,7 +211,7 @@ test("uploads unscheduled papers with unmatched answers", async () => {
   const originalFetch = globalThis.fetch;
   let uploadedMetadata;
   globalThis.fetch = async (_url, init) => {
-    uploadedMetadata = JSON.parse(init.body.get("paper"));
+    uploadedMetadata = JSON.parse(init.body);
     return Response.json({
       ...remotePaper,
       scheduledAttemptDate: undefined,

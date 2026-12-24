@@ -196,19 +196,101 @@ export async function syncPracticePaper(paper: PracticePaper) {
       ? { attemptStartedOn: paper.attemptStartedOn }
       : {}),
   };
-  const formData = new FormData();
-  formData.set("paper", JSON.stringify(metadata));
-  formData.set(
-    "images",
-    new Blob(images, { type: "application/octet-stream" }),
-    `${paper.id}.bin`,
-  );
-  const response = await fetch("/api/cbt/papers", {
+  const imageBundle = new Blob(images, { type: "application/octet-stream" });
+  const initResponse = await fetch("/api/cbt/papers/upload", {
     method: "POST",
-    body: formData,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(metadata),
   });
+  const initBody = await readJsonResponse(
+    initResponse,
+    "Could not start saving this practice paper.",
+  );
+  const alreadySaved = remotePaperSchema.safeParse(initBody);
+  if (alreadySaved.success) {
+    return parseRemotePaper(alreadySaved.data);
+  }
+  const upload = z.object({
+    uploadId: z.string().uuid(),
+    chunkSize: z.number().int().positive(),
+    chunkCount: z.number().int().positive(),
+  }).safeParse(initBody);
+  if (
+    !upload.success ||
+    upload.data.chunkSize > 3 * 1024 * 1024 ||
+    upload.data.chunkCount !== Math.ceil(
+      imageBundle.size / upload.data.chunkSize,
+    )
+  ) {
+    throw new Error("The practice-paper service returned invalid upload details.");
+  }
+
+  let nextChunkIndex = 0;
+  let chunkFailure: Error | undefined;
+  const uploadChunkWorker = async () => {
+    while (!chunkFailure) {
+      const index = nextChunkIndex;
+      nextChunkIndex += 1;
+      if (index >= upload.data.chunkCount) {
+        return;
+      }
+      const start = index * upload.data.chunkSize;
+      const chunk = imageBundle.slice(
+        start,
+        Math.min(start + upload.data.chunkSize, imageBundle.size),
+      );
+      try {
+        const response = await fetch(
+          `/api/cbt/papers/upload/${upload.data.uploadId}/chunks/${index}`,
+          {
+            method: "PUT",
+            headers: { "Content-Type": "application/octet-stream" },
+            body: chunk,
+          },
+        );
+        const body = await readJsonResponse(
+          response,
+          `Could not upload question-image chunk ${index + 1}.`,
+        );
+        const acknowledgement = z.object({
+          ok: z.literal(true),
+          index: z.number().int(),
+          bytes: z.number().int(),
+        }).safeParse(body);
+        if (
+          !acknowledgement.success ||
+          acknowledgement.data.index !== index ||
+          acknowledgement.data.bytes !== chunk.size
+        ) {
+          throw new Error("The practice-paper service returned an invalid chunk acknowledgement.");
+        }
+      } catch (error) {
+        chunkFailure =
+          error instanceof Error
+            ? error
+            : new Error(`Could not upload question-image chunk ${index + 1}.`);
+      }
+    }
+  };
+  await Promise.all(
+    Array.from(
+      { length: Math.min(3, upload.data.chunkCount) },
+      uploadChunkWorker,
+    ),
+  );
+  if (chunkFailure) {
+    throw chunkFailure;
+  }
+
+  const completeResponse = await fetch(
+    `/api/cbt/papers/upload/${upload.data.uploadId}/complete`,
+    { method: "POST" },
+  );
   return parseRemotePaper(
-    await readJsonResponse(response, "Could not save this practice paper to the database."),
+    await readJsonResponse(
+      completeResponse,
+      "Could not finish saving this practice paper.",
+    ),
   );
 }
 

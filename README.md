@@ -64,7 +64,8 @@ the score, negative marks, skipped questions, and subject breakdown.
 
 Practice papers and compressed question images are saved in MongoDB and are
 available across signed-in devices. Question images are compressed before
-upload and stored separately from paper metadata. Submitted attempt results
+upload and stored separately from paper metadata. Large image bundles upload in
+small chunks to avoid platform request-size limits. Submitted attempt results
 also sync to MongoDB with the tracker.
 
 Practice papers can have an optional India-time attempt date, set when

@@ -395,6 +395,7 @@ export function CbtPractice({
   const [notificationsError, setNotificationsError] = useState("");
   const [isMarkingAllRead, setIsMarkingAllRead] = useState(false);
   const [loadingPaperId, setLoadingPaperId] = useState<string | null>(null);
+  const [isSavingPaper, setIsSavingPaper] = useState(false);
   const [currentStudyDate, setCurrentStudyDate] = useState(today);
   const [scheduledDateDraft, setScheduledDateDraft] = useState("");
   const [paperScheduleDrafts, setPaperScheduleDrafts] =
@@ -999,6 +1000,7 @@ export function CbtPractice({
         : {}),
     };
 
+    setIsSavingPaper(true);
     try {
       await syncPracticePaper(paper);
       setPapers((current) =>
@@ -1014,6 +1016,8 @@ export function CbtPractice({
       setView("library");
     } catch (saveError) {
       setError(getErrorMessage(saveError));
+    } finally {
+      setIsSavingPaper(false);
     }
   }
 
@@ -2832,6 +2836,7 @@ export function CbtPractice({
           <button
             className="primary-button"
             disabled={
+              isSavingPaper ||
               isSaving ||
               unmatchedCount > 0 ||
               !isAnswerKeyVerified ||
@@ -2844,11 +2849,21 @@ export function CbtPractice({
             onClick={() => void savePaper()}
             type="button"
           >
-            <Save size={16} />
-            Save practice paper
+            {isSavingPaper ? (
+              <span className="cbt-processing-spinner" />
+            ) : (
+              <Save size={16} />
+            )}
+            {isSavingPaper ? "Saving paper…" : "Save practice paper"}
           </button>
         </div>
 
+        {isSavingPaper && (
+          <div aria-live="polite" className="cbt-processing-status" role="status">
+            <span className="cbt-processing-spinner" />
+            Uploading compressed question images in small chunks…
+          </div>
+        )}
         {error && <div className="alert" role="alert">{error}</div>}
         {unmatchedCount > 0 && (
           <div className="cbt-review-warning" role="status">

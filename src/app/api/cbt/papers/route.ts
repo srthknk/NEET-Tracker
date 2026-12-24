@@ -2,7 +2,10 @@ import { GridFSBucket, type ObjectId } from "mongodb";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { NextResponse } from "next/server";
-import { z } from "zod";
+import {
+  PRACTICE_PAPER_MAX_IMAGE_SIZE,
+  practicePaperSchema,
+} from "@/lib/cbt-paper-schema";
 import { getDateKey } from "@/lib/discipline";
 import { removeExpiredPracticePapers } from "@/lib/cbt-paper-maintenance";
 import { getDatabase } from "@/lib/mongodb";
@@ -38,56 +41,6 @@ type StoredPracticePaper = {
   attemptStartedOn?: string;
   imageFileId: ObjectId;
 };
-
-const subjectSchema = z.enum([
-  "Physics",
-  "Chemistry",
-  "Biology",
-  "Botany",
-  "Zoology",
-  "Other",
-]);
-const paperSchema = z.object({
-  id: z.string().uuid(),
-  title: z.string().trim().min(1).max(120),
-  testType: z.enum(["part-test", "custom", "full-syllabus"]).optional(),
-  durationMinutes: z.number().int().min(1).max(180),
-  marksPerCorrect: z.number().int().min(0).max(10),
-  negativeMarksPerWrong: z.number().int().min(0).max(10),
-  chapterNamesBySubject: z.record(z.string(), z.string().max(180)).optional(),
-  answerKeyVerification: z.object({
-    verified: z.literal(true),
-    method: z.literal("system"),
-    expectedCount: z.number().int().min(1).max(300),
-    matchedCount: z.number().int().min(1).max(300),
-    verifiedAt: z.iso.datetime(),
-  }).optional(),
-  questions: z.array(
-    z.object({
-      id: z.string().uuid(),
-      number: z.number().int().min(1).max(300),
-      subject: subjectSchema,
-      correctAnswer: z.enum(["A", "B", "C", "D"]).nullable(),
-      imageSize: z.number().int().positive().max(60 * 1024 * 1024),
-      imageType: z.enum(["image/png", "image/jpeg", "image/webp"]),
-    }),
-  ).min(1).max(300),
-  createdAt: z.iso.datetime(),
-  scheduledAttemptDate: z.iso.date().optional(),
-  attemptStartedOn: z.iso.date().optional(),
-}).superRefine((paper, context) => {
-  if (
-    paper.attemptStartedOn &&
-    paper.scheduledAttemptDate &&
-    paper.attemptStartedOn !== paper.scheduledAttemptDate
-  ) {
-    context.addIssue({
-      code: "custom",
-      message: "The recorded attempt date must match the scheduled date.",
-      path: ["attemptStartedOn"],
-    });
-  }
-});
 
 function getBucket(database: Awaited<ReturnType<typeof getDatabase>>) {
   return new GridFSBucket(database, { bucketName: "cbt-paper-images" });
@@ -183,7 +136,7 @@ export async function POST(request: Request) {
   } catch {
     return NextResponse.json({ error: "The scheduled paper data was invalid." }, { status: 400 });
   }
-  const parsed = paperSchema.safeParse(input);
+  const parsed = practicePaperSchema.safeParse(input);
   if (!parsed.success) {
     return NextResponse.json({ error: "The scheduled paper data was not valid." }, { status: 400 });
   }
@@ -197,7 +150,7 @@ export async function POST(request: Request) {
   const expectedImageSize = paper.questions.reduce((total, question) => total + question.imageSize, 0);
   if (
     expectedImageSize !== imageField.size ||
-    expectedImageSize > 60 * 1024 * 1024 ||
+    expectedImageSize > PRACTICE_PAPER_MAX_IMAGE_SIZE ||
     (paper.answerKeyVerification !== undefined &&
       (paper.answerKeyVerification.expectedCount !== paper.questions.length ||
         paper.answerKeyVerification.matchedCount !== paper.questions.length))
