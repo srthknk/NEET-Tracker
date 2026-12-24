@@ -60,6 +60,14 @@ import {
   type PracticeQuestion,
   type PracticeTestType,
 } from "@/lib/cbt-storage";
+import {
+  deleteRemotePracticePaper,
+  listRemoteScheduledPapers,
+  loadRemotePaperImages,
+  recordRemotePracticePaperAttemptStart,
+  syncScheduledPracticePaper,
+  type RemotePracticePaper,
+} from "@/lib/cbt-paper-sync";
 import { getDateKey } from "@/lib/discipline";
 import {
   applyQuestionSubjectRanges,
@@ -375,6 +383,7 @@ export function CbtPractice({
 }) {
   const [view, setView] = useState<View>("library");
   const [papers, setPapers] = useState<PracticePaper[]>([]);
+  const [loadingPaperId, setLoadingPaperId] = useState<string | null>(null);
   const [currentStudyDate, setCurrentStudyDate] = useState(today);
   const [scheduledDateDraft, setScheduledDateDraft] = useState("");
   const [paperScheduleDrafts, setPaperScheduleDrafts] =
@@ -433,7 +442,7 @@ export function CbtPractice({
 
   useEffect(() => {
     let active = true;
-    const refreshPapers = async (loadAll: boolean) => {
+    const refreshPapers = async () => {
       try {
         const studyDate = getDateKey(new Date());
         const expiredIds = await deleteExpiredPracticePapers(studyDate);
@@ -441,22 +450,59 @@ export function CbtPractice({
           return;
         }
         setCurrentStudyDate(studyDate);
-        if (loadAll) {
-          const loadedPapers = await listPracticePapers();
-          if (active) {
-            setPapers(
-              loadedPapers.sort((a, b) =>
-                b.createdAt.localeCompare(a.createdAt),
-              ),
-            );
+        const expired = new Set(expiredIds);
+        const localPapers = (await listPracticePapers()).filter(
+          (paper) => !expired.has(paper.id),
+        );
+        const remotePapers = await listRemoteScheduledPapers();
+        const remoteIds = new Set(remotePapers.map((paper) => paper.id));
+        for (const paper of localPapers) {
+          if (paper.scheduledAttemptDate && !remoteIds.has(paper.id)) {
+            const syncedPaper = await syncScheduledPracticePaper(paper);
+            remotePapers.push(syncedPaper);
+            remoteIds.add(paper.id);
           }
-        } else if (expiredIds.length > 0) {
-          const expired = new Set(expiredIds);
-          setPapers((current) =>
-            current.filter((paper) => !expired.has(paper.id)),
-          );
         }
-        if (loadAll) {
+        const localById = new Map(localPapers.map((paper) => [paper.id, paper]));
+        const merged: PracticePaper[] = remotePapers.map((remotePaper) => {
+          const localPaper = localById.get(remotePaper.id);
+          if (!localPaper) {
+            return remotePaper;
+          }
+          const localQuestions = new Map(
+            localPaper.questions.map((question) => [question.id, question]),
+          );
+          const questions = remotePaper.questions.map((question) => {
+            const localQuestion = localQuestions.get(question.id);
+            return localQuestion?.image.size === question.imageSize
+              ? { ...question, image: localQuestion.image }
+              : question;
+          });
+          const mergedPaper: PracticePaper = {
+            ...remotePaper,
+            ...localPaper,
+            scheduledAttemptDate: remotePaper.scheduledAttemptDate,
+            remoteImagesAvailable: questions.some(
+              (question) => question.image.size === 0,
+            ),
+            questions,
+          };
+          if (remotePaper.attemptStartedOn) {
+            mergedPaper.attemptStartedOn = remotePaper.attemptStartedOn;
+          } else {
+            delete mergedPaper.attemptStartedOn;
+          }
+          return mergedPaper;
+        });
+        for (const localPaper of localPapers) {
+          if (!remoteIds.has(localPaper.id)) {
+            merged.push(localPaper);
+          }
+        }
+        if (active) {
+          setPapers(
+            merged.sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+          );
           setLibraryError("");
         }
       } catch (loadError) {
@@ -467,10 +513,10 @@ export function CbtPractice({
     };
     const checkMissedDates = () => {
       if (document.visibilityState === "visible") {
-        void refreshPapers(false);
+        void refreshPapers();
       }
     };
-    void refreshPapers(true);
+    void refreshPapers();
     const intervalId = window.setInterval(checkMissedDates, 60_000);
     window.addEventListener("focus", checkMissedDates);
     document.addEventListener("visibilitychange", checkMissedDates);
@@ -929,6 +975,9 @@ export function CbtPractice({
     };
 
     try {
+      if (paper.scheduledAttemptDate) {
+        await syncScheduledPracticePaper(paper);
+      }
       await savePracticePaper(paper);
       setPapers((current) =>
         [paper, ...current].sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
@@ -955,6 +1004,9 @@ export function CbtPractice({
       return;
     }
     try {
+      if (paper.scheduledAttemptDate) {
+        await deleteRemotePracticePaper(paper.id);
+      }
       await deletePracticePaper(paperId);
       setPapers((current) => current.filter((item) => item.id !== paperId));
     } catch (deleteError) {
@@ -969,14 +1021,14 @@ export function CbtPractice({
       return;
     }
     try {
-      const updatedPaper = await schedulePracticePaper(
-        paper.id,
-        scheduledDate,
-        getDateKey(new Date()),
-      );
+      const scheduledPaper = { ...paper, scheduledAttemptDate: scheduledDate };
+      await syncScheduledPracticePaper(scheduledPaper);
+      await schedulePracticePaper(paper.id, scheduledDate, getDateKey(new Date()));
       setPapers((current) =>
         current.map((item) =>
-          item.id === updatedPaper.id ? updatedPaper : item,
+          item.id === paper.id
+            ? { ...scheduledPaper, remoteImagesAvailable: false }
+            : item,
         ),
       );
       setPaperScheduleDrafts((current) => {
@@ -990,7 +1042,7 @@ export function CbtPractice({
     }
   }
 
-  function startPaper(paper: PracticePaper) {
+  async function startPaper(paper: PracticePaper) {
     const studyDate = getDateKey(new Date());
     if (
       paper.scheduledAttemptDate &&
@@ -1027,28 +1079,47 @@ export function CbtPractice({
     }
     setLibraryError("");
     setError("");
-    intentionallyExitingFullscreen.current = false;
-    wasHiddenDuringAttempt.current = false;
-    setActivePaper(paper);
-    setQuestionIndex(0);
-    setActiveSubject(getResultSubject(paper.questions[0].subject));
-    setAnswers({});
-    setMarkedQuestions({});
-    setVisitedQuestions({ [paper.questions[0].id]: true });
-    setQuestionImageZoom(1);
-    setTimeSpent({});
-    setAttemptDate(today);
-    setRemainingSeconds(paper.durationMinutes * 60);
-    timerDeadline.current = 0;
-    submitStarted.current = false;
-    setResult(null);
-    setPendingSave(null);
-    setResultSaved(false);
-    setShowExitConfirmation(false);
-    setHasReadDeclaration(false);
-    setHasPausedAttempt(false);
-    setIsFullscreen(false);
-    setView("instructions");
+    setLoadingPaperId(paper.id);
+    try {
+      let paperWithImages = paper;
+      if (paper.remoteImagesAvailable) {
+        paperWithImages = await loadRemotePaperImages(
+          paper as RemotePracticePaper,
+        );
+        await savePracticePaper(paperWithImages);
+        setPapers((current) =>
+          current.map((item) =>
+            item.id === paper.id ? paperWithImages : item,
+          ),
+        );
+      }
+      intentionallyExitingFullscreen.current = false;
+      wasHiddenDuringAttempt.current = false;
+      setActivePaper(paperWithImages);
+      setQuestionIndex(0);
+      setActiveSubject(getResultSubject(paperWithImages.questions[0].subject));
+      setAnswers({});
+      setMarkedQuestions({});
+      setVisitedQuestions({ [paperWithImages.questions[0].id]: true });
+      setQuestionImageZoom(1);
+      setTimeSpent({});
+      setAttemptDate(today);
+      setRemainingSeconds(paperWithImages.durationMinutes * 60);
+      timerDeadline.current = 0;
+      submitStarted.current = false;
+      setResult(null);
+      setPendingSave(null);
+      setResultSaved(false);
+      setShowExitConfirmation(false);
+      setHasReadDeclaration(false);
+      setHasPausedAttempt(false);
+      setIsFullscreen(false);
+      setView("instructions");
+    } catch (startError) {
+      setLibraryError(getErrorMessage(startError));
+    } finally {
+      setLoadingPaperId(null);
+    }
   }
 
   async function beginPaperAttempt() {
@@ -1057,6 +1128,9 @@ export function CbtPractice({
     }
     const studyDate = getDateKey(new Date());
     try {
+      if (activePaper.scheduledAttemptDate) {
+        await recordRemotePracticePaperAttemptStart(activePaper.id, studyDate);
+      }
       const startedPaper = await recordPracticePaperAttemptStart(
         activePaper.id,
         studyDate,
@@ -3342,9 +3416,9 @@ export function CbtPractice({
       <div className="cbt-library-note">
         <FileText aria-hidden="true" size={18} />
         <p>
-          Your PDFs stay in this browser. Only submitted attempt results sync
-          to your tracker. Missed scheduled papers are deleted from this
-          browser when Practice CBT is open or next opened.
+          Scheduled papers and their question images sync across your devices.
+          Unscheduled papers stay in this browser. Missed scheduled papers are
+          deleted when Practice CBT is open or next opened.
         </p>
       </div>
 
@@ -3399,11 +3473,17 @@ export function CbtPractice({
                   <button
                     aria-label={`Start ${paper.title}`}
                     className="primary-button"
-                    disabled={!hasVerifiedKey || !canStartOnDate}
+                    disabled={
+                      !hasVerifiedKey ||
+                      !canStartOnDate ||
+                      loadingPaperId === paper.id
+                    }
                     onClick={() => startPaper(paper)}
                     type="button"
                   >
-                    {!canStartOnDate
+                    {loadingPaperId === paper.id
+                      ? "Loading paper…"
+                      : !canStartOnDate
                       ? paper.scheduledAttemptDate &&
                         paper.scheduledAttemptDate > currentStudyDate
                         ? `Starts ${formatAttemptDate(paper.scheduledAttemptDate)}`

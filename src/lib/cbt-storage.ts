@@ -9,6 +9,7 @@ export type PracticeQuestion = {
   number: number;
   subject: PracticeSubject;
   image: Blob;
+  imageSize?: number;
   correctAnswer: PracticeAnswer | null;
 };
 
@@ -35,6 +36,7 @@ export type PracticePaper = {
   createdAt: string;
   scheduledAttemptDate?: string;
   attemptStartedOn?: string;
+  remoteImagesAvailable?: boolean;
 };
 
 const DATABASE_NAME = "neet-tracker-cbt";

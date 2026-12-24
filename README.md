@@ -62,15 +62,15 @@ The exam shows the original question-page images and does not display answer
 solutions. Attempts record each response and time per question, then report
 the score, negative marks, skipped questions, and subject breakdown.
 
-The question PDF, answer-key PDF, and saved papers stay in the current
-browser's IndexedDB. Attempt results sync to MongoDB with the tracker, so
-papers must be imported again on another browser or device.
+Unscheduled papers stay in the current browser's IndexedDB. Scheduled papers
+and their question images sync to MongoDB and are available across signed-in
+devices. Submitted attempt results also sync to MongoDB with the tracker.
 
 Practice papers can have an optional India-time attempt date, set when
 creating the paper or once later from the library. A scheduled paper can only
 be started on that date. Starting it that day preserves the paper; if it is
-not started, it is deleted after the date passes when Practice CBT is open or
-the next time it is opened.
+not started, it is deleted after the date passes when Practice CBT is opened
+on any device.
 
 ## Discipline
 

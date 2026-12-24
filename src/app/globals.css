@@ -48,6 +48,10 @@ button:disabled {
   opacity: 0.62;
 }
 
+.cbt-paper-card > .primary-button:disabled {
+  cursor: not-allowed;
+}
+
 a {
   color: inherit;
 }
