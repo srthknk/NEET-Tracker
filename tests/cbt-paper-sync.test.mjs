@@ -118,6 +118,7 @@ test("uploads the scheduled date, question metadata, and image bundle together",
   const originalDocument = globalThis.document;
   let uploadedMetadata;
   const uploadedChunks = new Map();
+  const progressUpdates = [];
   globalThis.createImageBitmap = async (image) => ({
     width: image.size > 2 * 1024 * 1024 ? 4000 : 1200,
     height: 900,
@@ -164,23 +165,26 @@ test("uploads the scheduled date, question metadata, and image bundle together",
     return Response.json(remotePaper);
   };
   try {
-    await syncPracticePaper({
-      ...remotePaper,
-      remoteImagesAvailable: false,
-      questions: remotePaper.questions.map((question, index) => ({
-        ...question,
-        image: new Blob(
-          [
-            new Uint8Array(
-              index === 0
-                ? new Array(40_000).fill(1)
-                : new Uint8Array(2 * 1024 * 1024 + 17).fill(4),
-            ),
-          ],
-          { type: "image/png" },
-        ),
-      })),
-    });
+    await syncPracticePaper(
+      {
+        ...remotePaper,
+        remoteImagesAvailable: false,
+        questions: remotePaper.questions.map((question, index) => ({
+          ...question,
+          image: new Blob(
+            [
+              new Uint8Array(
+                index === 0
+                  ? new Array(40_000).fill(1)
+                  : new Uint8Array(2 * 1024 * 1024 + 17).fill(4),
+              ),
+            ],
+            { type: "image/png" },
+          ),
+        })),
+      },
+      (progress) => progressUpdates.push(progress),
+    );
     assert.equal(uploadedMetadata.scheduledAttemptDate, "2026-12-25");
     assert.deepEqual(
       uploadedMetadata.questions.map((question) => question.imageSize),
@@ -196,6 +200,16 @@ test("uploads the scheduled date, question metadata, and image bundle together",
     );
     assert.deepEqual([...uploadedChunks.get(0).slice(0, 4)], [9, 8, 4, 4]);
     assert.equal(uploadedChunks.get(1)[uploadedChunks.get(1).length - 1], 4);
+    assert.equal(progressUpdates[0].phase, "compressing");
+    assert.equal(progressUpdates.at(-1).phase, "complete");
+    assert.equal(progressUpdates.at(-1).percentage, 100);
+    assert.ok(
+      progressUpdates.every(
+        (progress, index) =>
+          index === 0 ||
+          progress.percentage >= progressUpdates[index - 1].percentage,
+      ),
+    );
   } finally {
     globalThis.fetch = originalFetch;
     globalThis.createImageBitmap = originalCreateImageBitmap;

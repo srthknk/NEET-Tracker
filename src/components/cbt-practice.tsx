@@ -71,6 +71,7 @@ import {
   recordRemotePracticePaperAttemptStart,
   scheduleRemotePracticePaper,
   syncPracticePaper,
+  type PracticePaperUploadProgress,
   type RemotePracticePaper,
 } from "@/lib/cbt-paper-sync";
 import { getDateKey } from "@/lib/discipline";
@@ -396,6 +397,11 @@ export function CbtPractice({
   const [isMarkingAllRead, setIsMarkingAllRead] = useState(false);
   const [loadingPaperId, setLoadingPaperId] = useState<string | null>(null);
   const [isSavingPaper, setIsSavingPaper] = useState(false);
+  const [paperSaveProgress, setPaperSaveProgress] =
+    useState<PracticePaperUploadProgress>({
+      percentage: 0,
+      phase: "compressing",
+    });
   const [currentStudyDate, setCurrentStudyDate] = useState(today);
   const [scheduledDateDraft, setScheduledDateDraft] = useState("");
   const [paperScheduleDrafts, setPaperScheduleDrafts] =
@@ -1001,8 +1007,9 @@ export function CbtPractice({
     };
 
     setIsSavingPaper(true);
+    setPaperSaveProgress({ percentage: 0, phase: "compressing" });
     try {
-      await syncPracticePaper(paper);
+      await syncPracticePaper(paper, setPaperSaveProgress);
       setPapers((current) =>
         [paper, ...current].sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
       );
@@ -2859,9 +2866,35 @@ export function CbtPractice({
         </div>
 
         {isSavingPaper && (
-          <div aria-live="polite" className="cbt-processing-status" role="status">
-            <span className="cbt-processing-spinner" />
-            Uploading compressed question images in small chunks…
+          <div className="cbt-save-progress" role="status">
+            <div className="cbt-save-progress-heading">
+              <span aria-live="polite">
+                {paperSaveProgress.phase === "compressing"
+                  ? "Compressing question images"
+                  : paperSaveProgress.phase === "uploading"
+                    ? "Uploading paper"
+                    : paperSaveProgress.phase === "finalizing"
+                      ? "Finalizing database save"
+                      : "Paper saved"}
+              </span>
+              <strong>
+                {paperSaveProgress.percentage}% complete ·{" "}
+                {100 - paperSaveProgress.percentage}% remaining
+              </strong>
+            </div>
+            <div
+              aria-label="Practice paper save progress"
+              aria-valuemax={100}
+              aria-valuemin={0}
+              aria-valuenow={paperSaveProgress.percentage}
+              className="cbt-save-progress-track"
+              role="progressbar"
+            >
+              <span
+                className="cbt-save-progress-fill"
+                style={{ width: `${paperSaveProgress.percentage}%` }}
+              />
+            </div>
           </div>
         )}
         {error && <div className="alert" role="alert">{error}</div>}

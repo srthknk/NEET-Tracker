@@ -53,6 +53,11 @@ export type RemotePracticePaper = Omit<PracticePaper, "questions"> & {
   remoteImagesAvailable: true;
 };
 
+export type PracticePaperUploadProgress = {
+  percentage: number;
+  phase: "compressing" | "uploading" | "finalizing" | "complete";
+};
+
 function getResponseError(body: unknown, fallback: string) {
   if (
     typeof body === "object" &&
@@ -158,10 +163,26 @@ async function compressQuestionImage(image: Blob) {
   };
 }
 
-export async function syncPracticePaper(paper: PracticePaper) {
+export async function syncPracticePaper(
+  paper: PracticePaper,
+  onProgress?: (progress: PracticePaperUploadProgress) => void,
+) {
   const compressedImages: Array<{ image: Blob; imageType: string }> = [];
+  const totalSourceBytes = paper.questions.reduce(
+    (total, question) => total + question.image.size,
+    0,
+  );
+  let processedSourceBytes = 0;
+  onProgress?.({ percentage: 0, phase: "compressing" });
   for (const question of paper.questions) {
     compressedImages.push(await compressQuestionImage(question.image));
+    processedSourceBytes += question.image.size;
+    onProgress?.({
+      percentage: totalSourceBytes > 0
+        ? Math.round((processedSourceBytes / totalSourceBytes) * 20)
+        : 20,
+      phase: "compressing",
+    });
   }
   const images = compressedImages.map(({ image }) => image);
   if (images.reduce((total, image) => total + image.size, 0) > 60 * 1024 * 1024) {
@@ -197,6 +218,7 @@ export async function syncPracticePaper(paper: PracticePaper) {
       : {}),
   };
   const imageBundle = new Blob(images, { type: "application/octet-stream" });
+  onProgress?.({ percentage: 20, phase: "uploading" });
   const initResponse = await fetch("/api/cbt/papers/upload", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -208,6 +230,7 @@ export async function syncPracticePaper(paper: PracticePaper) {
   );
   const alreadySaved = remotePaperSchema.safeParse(initBody);
   if (alreadySaved.success) {
+    onProgress?.({ percentage: 100, phase: "complete" });
     return parseRemotePaper(alreadySaved.data);
   }
   const upload = z.object({
@@ -227,6 +250,7 @@ export async function syncPracticePaper(paper: PracticePaper) {
 
   let nextChunkIndex = 0;
   let chunkFailure: Error | undefined;
+  let uploadedBytes = 0;
   const uploadChunkWorker = async () => {
     while (!chunkFailure) {
       const index = nextChunkIndex;
@@ -264,6 +288,11 @@ export async function syncPracticePaper(paper: PracticePaper) {
         ) {
           throw new Error("The practice-paper service returned an invalid chunk acknowledgement.");
         }
+        uploadedBytes += chunk.size;
+        onProgress?.({
+          percentage: 20 + Math.floor((uploadedBytes / imageBundle.size) * 70),
+          phase: "uploading",
+        });
       } catch (error) {
         chunkFailure =
           error instanceof Error
@@ -282,16 +311,19 @@ export async function syncPracticePaper(paper: PracticePaper) {
     throw chunkFailure;
   }
 
+  onProgress?.({ percentage: 90, phase: "finalizing" });
   const completeResponse = await fetch(
     `/api/cbt/papers/upload/${upload.data.uploadId}/complete`,
     { method: "POST" },
   );
-  return parseRemotePaper(
+  const savedPaper = parseRemotePaper(
     await readJsonResponse(
       completeResponse,
       "Could not finish saving this practice paper.",
     ),
   );
+  onProgress?.({ percentage: 100, phase: "complete" });
+  return savedPaper;
 }
 
 export async function scheduleRemotePracticePaper(
