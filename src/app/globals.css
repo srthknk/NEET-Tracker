@@ -3188,12 +3188,32 @@ a {
 
 .cbt-paper-card-icon {
   display: grid;
+  flex: 0 0 auto;
   width: 2.6rem;
   height: 2.6rem;
+  overflow: hidden;
   place-items: center;
   border-radius: 0.8rem;
   color: var(--navy);
   background: var(--gold-soft);
+}
+
+.cbt-paper-card-icon.is-pw,
+.cbt-paper-card-icon.is-aakash,
+.cbt-paper-card-icon.is-neet-pyq {
+  border: 1px solid var(--line);
+  background: #fff;
+}
+
+.cbt-paper-card-brand-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.cbt-paper-card-icon.is-aakash .cbt-paper-card-brand-image {
+  object-fit: cover;
 }
 
 .cbt-paper-card-copy {
@@ -3811,6 +3831,12 @@ a {
   box-shadow: 0 24px 70px #08132640;
 }
 
+.cbt-pdf-import-dialog {
+  height: min(94vh, 1050px);
+  min-height: 0;
+  overflow-y: auto;
+}
+
 .cbt-import-dialog-header {
   flex: 0 0 auto;
   margin-bottom: 1rem;
@@ -3866,121 +3892,6 @@ a {
 
 .cbt-chapter-wise-setup > .field {
   max-width: 100%;
-}
-
-.cbt-chapter-wise-dropdown {
-  min-width: 0;
-  border: 1px solid var(--line);
-  border-radius: 0.75rem;
-  background: #fff;
-}
-
-.cbt-chapter-wise-dropdown > summary {
-  display: flex;
-  min-height: 3.25rem;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  padding: 0.7rem 0.85rem;
-  color: var(--navy);
-  cursor: pointer;
-  list-style: none;
-}
-
-.cbt-chapter-wise-dropdown > summary::-webkit-details-marker {
-  display: none;
-}
-
-.cbt-chapter-wise-dropdown > summary::after {
-  width: 0.45rem;
-  height: 0.45rem;
-  border-right: 1.5px solid var(--muted);
-  border-bottom: 1.5px solid var(--muted);
-  content: "";
-  color: var(--muted);
-  transform: rotate(45deg) translateY(-2px);
-  transition: transform 140ms ease;
-}
-
-.cbt-chapter-wise-dropdown[open] > summary::after {
-  transform: rotate(225deg) translate(-2px, -1px);
-}
-
-.cbt-chapter-wise-dropdown > summary span {
-  display: grid;
-  gap: 0.15rem;
-  font-size: 0.84rem;
-  font-weight: 750;
-}
-
-.cbt-chapter-wise-dropdown > summary small {
-  color: var(--muted);
-  font-size: 0.72rem;
-  font-weight: 500;
-}
-
-.cbt-chapter-wise-dropdown > summary strong {
-  max-width: 50%;
-  overflow: hidden;
-  color: #896519;
-  font-size: 0.76rem;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.cbt-chapter-wise-list {
-  display: grid;
-  max-height: min(42vh, 360px);
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.8rem;
-  overflow: auto;
-  border-top: 1px solid var(--line);
-  padding: 0.75rem;
-}
-
-.cbt-chapter-wise-class {
-  min-width: 0;
-}
-
-.cbt-chapter-wise-class h3 {
-  position: sticky;
-  top: -0.75rem;
-  z-index: 1;
-  margin: 0 0 0.35rem;
-  padding: 0.4rem 0;
-  border-bottom: 1px solid var(--line);
-  color: var(--navy);
-  background: #fff;
-  font-size: 0.78rem;
-}
-
-.cbt-chapter-wise-class > div {
-  display: grid;
-  gap: 0.15rem;
-}
-
-.cbt-chapter-wise-option {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.5rem;
-  border-radius: 0.45rem;
-  padding: 0.38rem 0.3rem;
-  color: #3c4a60;
-  font-size: 0.76rem;
-  line-height: 1.4;
-  cursor: pointer;
-}
-
-.cbt-chapter-wise-option:hover {
-  background: #f7f9fc;
-}
-
-.cbt-chapter-wise-option input {
-  flex: 0 0 auto;
-  width: 1rem;
-  height: 1rem;
-  margin: 0.08rem 0 0;
-  accent-color: var(--gold);
 }
 
 .cbt-chapter-wise-review {
@@ -4195,15 +4106,20 @@ a {
 }
 
 .cbt-page-manager {
-  display: grid;
-  min-height: 0;
+  display: flex;
+  flex: 1 1 0;
+  min-height: 12rem;
+  max-height: 52vh;
+  flex-direction: column;
   gap: 0.8rem;
   overflow-y: auto;
   margin-top: 0.85rem;
   padding-right: 0.3rem;
+  overscroll-behavior: contain;
 }
 
 .cbt-page-selection {
+  flex: 0 0 auto;
   min-width: 0;
 }
 
@@ -6509,10 +6425,6 @@ a {
 }
 
 @media (max-width: 620px) {
-  .cbt-chapter-wise-list {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .cbt-chapter-wise-setup {
     padding: 0.7rem;
   }
@@ -7011,6 +6923,15 @@ a {
     max-height: 98svh;
     border-radius: 0.8rem;
     padding: 0.8rem;
+  }
+
+  .cbt-pdf-import-dialog {
+    height: 98svh;
+  }
+
+  .cbt-page-manager {
+    min-height: 10rem;
+    max-height: 42svh;
   }
 
   .cbt-import-dialog-header h2 {

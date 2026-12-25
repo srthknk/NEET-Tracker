@@ -17,7 +17,7 @@ const subjectSchema = z.enum([
 
 export const chapterWiseDetailsSchema = z.object({
   subject: z.enum(chapterWiseSubjects),
-  chapters: z.array(z.string().min(1).max(100)).min(1).max(40),
+  chapters: z.array(z.string().min(1).max(100)).length(1),
 });
 
 export const practicePaperSchema = z.object({
@@ -55,7 +55,7 @@ export const practicePaperSchema = z.object({
     if (!details) {
       context.addIssue({
         code: "custom",
-        message: "Chapter-wise papers must include a subject and selected chapters.",
+        message: "Chapter-wise papers must include one subject and one chapter.",
         path: ["chapterWiseDetails"],
       });
     } else {

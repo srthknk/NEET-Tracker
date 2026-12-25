@@ -94,7 +94,7 @@ test("keeps chapter-wise subject and chapter selections when loading shared pape
     testType: "chapter-wise",
     chapterWiseDetails: {
       subject: "Physical Chemistry",
-      chapters: ["Thermodynamics", "Equilibrium"],
+      chapters: ["Thermodynamics"],
     },
     questions: [remotePaper.questions[1]],
   };
@@ -103,6 +103,30 @@ test("keeps chapter-wise subject and chapter selections when loading shared pape
     const [paper] = await listRemotePracticePapers();
     assert.equal(paper.testType, "chapter-wise");
     assert.deepEqual(paper.chapterWiseDetails, chapterPaper.chapterWiseDetails);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("rejects chapter-wise papers with more than one selected chapter", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () =>
+    Response.json([
+      {
+        ...remotePaper,
+        testType: "chapter-wise",
+        chapterWiseDetails: {
+          subject: "Physical Chemistry",
+          chapters: ["Thermodynamics", "Equilibrium"],
+        },
+        questions: [remotePaper.questions[1]],
+      },
+    ]);
+  try {
+    await assert.rejects(
+      listRemotePracticePapers(),
+      /invalid paper data/i,
+    );
   } finally {
     globalThis.fetch = originalFetch;
   }

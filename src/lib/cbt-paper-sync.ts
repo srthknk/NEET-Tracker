@@ -68,10 +68,10 @@ const remotePaperSchema = z.object({
   }
 
   const { subject, chapters } = paper.chapterWiseDetails;
-  if (chapters.length === 0 || new Set(chapters).size !== chapters.length) {
+  if (chapters.length !== 1) {
     context.addIssue({
       code: "custom",
-      message: "Chapter-wise paper data contains invalid chapter selections.",
+      message: "Chapter-wise paper data must contain exactly one chapter.",
     });
   }
   const requiredSubject = subject.includes("Chemistry")
