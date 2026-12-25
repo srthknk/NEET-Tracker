@@ -16,11 +16,21 @@ export const runtime = "nodejs";
 type StoredPracticePaper = {
   _id: string;
   title: string;
-  testType?: "part-test" | "custom" | "full-syllabus";
+  testType?: "part-test" | "custom" | "full-syllabus" | "chapter-wise";
   durationMinutes: number;
   marksPerCorrect: number;
   negativeMarksPerWrong: number;
   chapterNamesBySubject?: Record<string, string>;
+  chapterWiseDetails?: {
+    subject:
+      | "Physics"
+      | "Physical Chemistry"
+      | "Inorganic Chemistry"
+      | "Organic Chemistry"
+      | "Botany"
+      | "Zoology";
+    chapters: string[];
+  };
   answerKeyVerification?: {
     verified: true;
     method: "system";
@@ -56,6 +66,9 @@ function serializePaper(paper: StoredPracticePaper) {
     negativeMarksPerWrong: paper.negativeMarksPerWrong,
     ...(paper.chapterNamesBySubject
       ? { chapterNamesBySubject: paper.chapterNamesBySubject }
+      : {}),
+    ...(paper.chapterWiseDetails
+      ? { chapterWiseDetails: paper.chapterWiseDetails }
       : {}),
     ...(paper.answerKeyVerification
       ? { answerKeyVerification: paper.answerKeyVerification }
@@ -201,6 +214,9 @@ export async function POST(request: Request) {
     negativeMarksPerWrong: paper.negativeMarksPerWrong,
     ...(paper.chapterNamesBySubject
       ? { chapterNamesBySubject: paper.chapterNamesBySubject }
+      : {}),
+    ...(paper.chapterWiseDetails
+      ? { chapterWiseDetails: paper.chapterWiseDetails }
       : {}),
     ...(paper.answerKeyVerification
       ? { answerKeyVerification: paper.answerKeyVerification }

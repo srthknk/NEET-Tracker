@@ -3818,6 +3818,202 @@ a {
 
 .cbt-test-type-dialog {
   width: min(100%, 680px);
+  overflow-y: auto;
+}
+
+.cbt-chapter-wise-setup {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.9rem;
+  padding: 0.9rem;
+  background: #fff;
+}
+
+.cbt-chapter-wise-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.cbt-chapter-wise-heading h3,
+.cbt-chapter-wise-heading p {
+  margin: 0;
+}
+
+.cbt-chapter-wise-heading h3 {
+  color: var(--navy);
+  font-size: 0.92rem;
+}
+
+.cbt-chapter-wise-heading p {
+  margin-top: 0.25rem;
+  color: var(--muted);
+  font-size: 0.76rem;
+}
+
+.cbt-chapter-wise-heading > span {
+  flex: 0 0 auto;
+  border-radius: 999px;
+  padding: 0.3rem 0.55rem;
+  color: #735618;
+  background: #fff7e5;
+  font-size: 0.72rem;
+  font-weight: 750;
+}
+
+.cbt-chapter-wise-setup > .field {
+  max-width: 100%;
+}
+
+.cbt-chapter-wise-dropdown {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: #fff;
+}
+
+.cbt-chapter-wise-dropdown > summary {
+  display: flex;
+  min-height: 3.25rem;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.7rem 0.85rem;
+  color: var(--navy);
+  cursor: pointer;
+  list-style: none;
+}
+
+.cbt-chapter-wise-dropdown > summary::-webkit-details-marker {
+  display: none;
+}
+
+.cbt-chapter-wise-dropdown > summary::after {
+  width: 0.45rem;
+  height: 0.45rem;
+  border-right: 1.5px solid var(--muted);
+  border-bottom: 1.5px solid var(--muted);
+  content: "";
+  color: var(--muted);
+  transform: rotate(45deg) translateY(-2px);
+  transition: transform 140ms ease;
+}
+
+.cbt-chapter-wise-dropdown[open] > summary::after {
+  transform: rotate(225deg) translate(-2px, -1px);
+}
+
+.cbt-chapter-wise-dropdown > summary span {
+  display: grid;
+  gap: 0.15rem;
+  font-size: 0.84rem;
+  font-weight: 750;
+}
+
+.cbt-chapter-wise-dropdown > summary small {
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 500;
+}
+
+.cbt-chapter-wise-dropdown > summary strong {
+  max-width: 50%;
+  overflow: hidden;
+  color: #896519;
+  font-size: 0.76rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cbt-chapter-wise-list {
+  display: grid;
+  max-height: min(42vh, 360px);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.8rem;
+  overflow: auto;
+  border-top: 1px solid var(--line);
+  padding: 0.75rem;
+}
+
+.cbt-chapter-wise-class {
+  min-width: 0;
+}
+
+.cbt-chapter-wise-class h3 {
+  position: sticky;
+  top: -0.75rem;
+  z-index: 1;
+  margin: 0 0 0.35rem;
+  padding: 0.4rem 0;
+  border-bottom: 1px solid var(--line);
+  color: var(--navy);
+  background: #fff;
+  font-size: 0.78rem;
+}
+
+.cbt-chapter-wise-class > div {
+  display: grid;
+  gap: 0.15rem;
+}
+
+.cbt-chapter-wise-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  border-radius: 0.45rem;
+  padding: 0.38rem 0.3rem;
+  color: #3c4a60;
+  font-size: 0.76rem;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.cbt-chapter-wise-option:hover {
+  background: #f7f9fc;
+}
+
+.cbt-chapter-wise-option input {
+  flex: 0 0 auto;
+  width: 1rem;
+  height: 1rem;
+  margin: 0.08rem 0 0;
+  accent-color: var(--gold);
+}
+
+.cbt-chapter-wise-review {
+  border: 1px solid #e8ebf1;
+  border-radius: 0.65rem;
+  padding: 0.75rem;
+  background: #fbfcfe;
+}
+
+.cbt-chapter-wise-review > strong {
+  color: var(--navy);
+}
+
+.cbt-chapter-wise-review ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0.6rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cbt-chapter-wise-review li {
+  border-radius: 999px;
+  padding: 0.3rem 0.6rem;
+  color: #735618;
+  background: #fff7e5;
+  font-size: 0.72rem;
+}
+
+.cbt-chapter-wise-review > span {
+  color: var(--muted);
+  font-size: 0.75rem;
 }
 
 .cbt-test-type-options {
@@ -6313,6 +6509,14 @@ a {
 }
 
 @media (max-width: 620px) {
+  .cbt-chapter-wise-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cbt-chapter-wise-setup {
+    padding: 0.7rem;
+  }
+
   .schedule-tab {
     min-height: 2.7rem;
     padding-right: 0.6rem;

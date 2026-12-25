@@ -4,6 +4,8 @@ import { getSession } from "@/lib/session";
 import { getTracker, updateTracker } from "@/lib/tracker-store";
 import { TrackerRuleError } from "@/lib/discipline";
 import { SCHEDULE_SUBJECTS } from "@/lib/types";
+import { chapterWiseDetailsSchema } from "@/lib/cbt-paper-schema";
+import { getChapterWisePracticeSubject } from "@/lib/cbt-chapters";
 
 const testSyllabusSchema = z.object({
   physics: z.array(z.string().trim().min(1).max(100)).max(60),
@@ -120,14 +122,49 @@ const actionSchema = z.union([
     id: z.string().uuid(),
     paperId: z.string().uuid(),
     paperName: z.string().trim().min(1).max(120),
-    testType: z.enum(["part-test", "custom", "full-syllabus"]).optional(),
+    testType: z.enum(["part-test", "custom", "full-syllabus", "chapter-wise"]).optional(),
     chapterNamesBySubject: cbtChapterNamesSchema.optional(),
+    chapterWiseDetails: chapterWiseDetailsSchema.optional(),
     attemptedOn: z.iso.date(),
     timeLimitSeconds: z.number().int().min(60).max(10_800),
     timeTakenSeconds: z.number().int().min(0).max(10_800),
     marksPerCorrect: z.number().int().min(0).max(10),
     negativeMarksPerWrong: z.number().int().min(0).max(10),
     questionResults: z.array(cbtQuestionResultSchema).min(1).max(300),
+  }).superRefine((action, context) => {
+    if (action.testType !== "chapter-wise") {
+      if (action.chapterWiseDetails) {
+        context.addIssue({
+          code: "custom",
+          message: "Chapter-wise details require a chapter-wise test type.",
+          path: ["chapterWiseDetails"],
+        });
+      }
+      return;
+    }
+
+    if (!action.chapterWiseDetails) {
+      context.addIssue({
+        code: "custom",
+        message: "Chapter-wise test results must include the selected subject and chapters.",
+        path: ["chapterWiseDetails"],
+      });
+      return;
+    }
+    const expectedSubject = getChapterWisePracticeSubject(
+      action.chapterWiseDetails.subject,
+    );
+    if (
+      action.questionResults.some(
+        (question) => question.subject !== expectedSubject,
+      )
+    ) {
+      context.addIssue({
+        code: "custom",
+        message: "Chapter-wise test results must contain questions from only the selected subject.",
+        path: ["questionResults"],
+      });
+    }
   }),
 ]);
 

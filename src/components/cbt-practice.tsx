@@ -84,6 +84,13 @@ import {
   type SubjectQuestionRange,
 } from "@/lib/cbt-subjects";
 import { downloadCbtResultPdf } from "@/lib/cbt-result-pdf";
+import {
+  chapterWiseChapterList,
+  chapterWiseSubjects,
+  getChapterWisePracticeSubject,
+  type ChapterWiseClass,
+  type ChapterWiseSubject,
+} from "@/lib/cbt-chapters";
 
 type CbtAction = Extract<TrackerAction, { type: "save-cbt-attempt" }>;
 type View =
@@ -147,11 +154,17 @@ const practiceTestTypeOptions: {
     label: "Full-syllabus test",
     description: "A complete NEET-style paper using the standard subject sections.",
   },
+  {
+    value: "chapter-wise",
+    label: "Chapter-wise test",
+    description: "Build a focused test from selected chapters in one subject.",
+  },
 ];
 const practiceTestTypeTrendOrder: Record<PracticeTestType, number> = {
   "part-test": 0,
   "full-syllabus": 1,
   custom: 2,
+  "chapter-wise": 3,
 };
 const answerOptions = getPracticeAnswerOptions();
 
@@ -435,6 +448,9 @@ export function CbtPractice({
   const [paperScheduleDrafts, setPaperScheduleDrafts] =
     useState<Record<string, string>>({});
   const [testType, setTestType] = useState<PracticeTestType | null>(null);
+  const [chapterWiseSubject, setChapterWiseSubject] =
+    useState<ChapterWiseSubject | "">("");
+  const [selectedChapterNames, setSelectedChapterNames] = useState<string[]>([]);
   const [subjectRanges, setSubjectRanges] = useState<SubjectQuestionRange[]>([]);
   const [paperTitle, setPaperTitle] = useState("");
   const [chapterNamesDraft, setChapterNamesDraft] =
@@ -827,6 +843,13 @@ export function CbtPractice({
   }
 
   async function processSelectedPages() {
+    if (
+      testType === "chapter-wise" &&
+      (!chapterWiseSubject || selectedChapterNames.length === 0)
+    ) {
+      setError("Choose one subject and at least one chapter before extracting questions.");
+      return;
+    }
     if (!questionUpload.file || !answerUpload.file) {
       setError("Choose both the question PDF and answer-key PDF.");
       return;
@@ -852,14 +875,22 @@ export function CbtPractice({
       }));
       setQuestions(draftQuestions);
       setChapterNamesDraft({});
-      if (testType === "part-test" || testType === "custom") {
+      if (
+        testType === "part-test" ||
+        testType === "custom" ||
+        testType === "chapter-wise"
+      ) {
         const questionNumbers = draftQuestions.map((question) => question.number);
+        const fixedSubject =
+          testType === "chapter-wise" && chapterWiseSubject
+            ? getChapterWisePracticeSubject(chapterWiseSubject)
+            : "";
         setSubjectRanges([
           {
             id: crypto.randomUUID(),
             from: String(Math.min(...questionNumbers)),
             to: String(Math.max(...questionNumbers)),
-            subject: "",
+            subject: fixedSubject,
           },
         ]);
       } else {
@@ -879,7 +910,9 @@ export function CbtPractice({
   }
 
   const isExplicitSubjectMapping =
-    testType === "part-test" || testType === "custom";
+    testType === "part-test" ||
+    testType === "custom" ||
+    testType === "chapter-wise";
   const subjectMapping = useMemo(
     () => applyQuestionSubjectRanges(questions, subjectRanges),
     [questions, subjectRanges],
@@ -1019,7 +1052,14 @@ export function CbtPractice({
       return;
     }
     if (!testType) {
-      setError("Choose whether this is a part, custom, or full-syllabus test.");
+      setError("Choose a test type before saving this practice paper.");
+      return;
+    }
+    if (
+      testType === "chapter-wise" &&
+      (!chapterWiseSubject || selectedChapterNames.length === 0)
+    ) {
+      setError("Choose one subject and at least one chapter for this test.");
       return;
     }
     if (
@@ -1086,6 +1126,13 @@ export function CbtPractice({
       }
       return chapters;
     }, {});
+    const chapterWiseDetails =
+      testType === "chapter-wise" && chapterWiseSubject
+        ? {
+            subject: chapterWiseSubject,
+            chapters: selectedChapterNames,
+          }
+        : undefined;
     const paper: PracticePaper = {
       id: crypto.randomUUID(),
       title: paperTitle.trim(),
@@ -1096,6 +1143,7 @@ export function CbtPractice({
       ...(Object.keys(chapterNamesBySubject).length > 0
         ? { chapterNamesBySubject }
         : {}),
+      ...(chapterWiseDetails ? { chapterWiseDetails } : {}),
       answerKeyVerification: {
         verified: true,
         method: "system",
@@ -1123,6 +1171,8 @@ export function CbtPractice({
       setSubjectRanges([]);
       setChapterNamesDraft({});
       setTestType(null);
+      setChapterWiseSubject("");
+      setSelectedChapterNames([]);
       setScheduledDateDraft("");
       setView("library");
     } catch (saveError) {
@@ -1432,6 +1482,9 @@ export function CbtPractice({
       ...(activePaper.chapterNamesBySubject
         ? { chapterNamesBySubject: activePaper.chapterNamesBySubject }
         : {}),
+      ...(activePaper.chapterWiseDetails
+        ? { chapterWiseDetails: activePaper.chapterWiseDetails }
+        : {}),
       attemptedOn: attemptDate,
       timeLimitSeconds,
       timeTakenSeconds,
@@ -1453,6 +1506,9 @@ export function CbtPractice({
       testType: activePaper.testType,
       ...(activePaper.chapterNamesBySubject
         ? { chapterNamesBySubject: activePaper.chapterNamesBySubject }
+        : {}),
+      ...(activePaper.chapterWiseDetails
+        ? { chapterWiseDetails: activePaper.chapterWiseDetails }
         : {}),
       attemptedOn: attempt.attemptedOn,
       timeLimitSeconds: attempt.timeLimitSeconds,
@@ -2447,6 +2503,14 @@ export function CbtPractice({
       const chapters = result.chapterNamesBySubject?.[subject]?.trim();
       return chapters ? [{ subject, chapters }] : [];
     });
+    if (result.chapterWiseDetails) {
+      chapterEntries.push({
+        subject: getChapterWisePracticeSubject(
+          result.chapterWiseDetails.subject,
+        ),
+        chapters: `${result.chapterWiseDetails.subject}: ${result.chapterWiseDetails.chapters.join(", ")}`,
+      });
+    }
     const attemptedCount = result.correctCount + result.incorrectCount;
     const accuracy =
       attemptedCount > 0
@@ -3188,7 +3252,9 @@ export function CbtPractice({
         </section>
         <p className="cbt-review-help">
           Numeric answer keys map 1–4 to A–D.{" "}
-          {isExplicitSubjectMapping
+          {testType === "chapter-wise"
+            ? `All questions will be assigned to ${chapterWiseSubject}; confirm the selected chapters below.`
+            : isExplicitSubjectMapping
             ? "Assign every extracted question to one subject range below; these assignments override automatic PDF labels."
             : "If the PDF has no subject headings, standard NEET question ranges are used; check and adjust subject labels below."}
         </p>
@@ -3197,28 +3263,53 @@ export function CbtPractice({
           <section aria-labelledby="cbt-subject-ranges-title" className="cbt-subject-ranges">
             <div className="cbt-subject-ranges-heading">
               <div>
-                <h3 id="cbt-subject-ranges-title">Question subject ranges</h3>
-                <p>For example, questions 1–48 can all be assigned to Biology.</p>
+                <h3 id="cbt-subject-ranges-title">
+                  {testType === "chapter-wise"
+                    ? "Single-subject assignment"
+                    : "Question subject ranges"}
+                </h3>
+                <p>
+                  {testType === "chapter-wise"
+                    ? "Every question is assigned to the subject you chose."
+                    : "For example, questions 1–48 can all be assigned to Biology."}
+                </p>
               </div>
-              <button
-                className="outline-button"
-                onClick={() =>
-                  setSubjectRanges((current) => [
-                    ...current,
-                    {
-                      id: crypto.randomUUID(),
-                      from: "",
-                      to: "",
-                      subject: "",
-                    },
-                  ])
-                }
-                type="button"
-              >
-                <Plus size={14} />
-                Add range
-              </button>
+              {testType !== "chapter-wise" && (
+                <button
+                  className="outline-button"
+                  onClick={() =>
+                    setSubjectRanges((current) => [
+                      ...current,
+                      {
+                        id: crypto.randomUUID(),
+                        from: "",
+                        to: "",
+                        subject: "",
+                      },
+                    ])
+                  }
+                  type="button"
+                >
+                  <Plus size={14} />
+                  Add range
+                </button>
+              )}
             </div>
+            {testType === "chapter-wise" ? (
+              <div className="cbt-chapter-wise-review">
+                <strong>{chapterWiseSubject}</strong>
+                <ul>
+                  {selectedChapterNames.map((chapter) => (
+                    <li key={chapter}>{chapter}</li>
+                  ))}
+                </ul>
+                <span>
+                  Questions {Math.min(...questions.map((question) => question.number))}–
+                  {Math.max(...questions.map((question) => question.number))} are
+                  assigned to {chapterWiseSubject}.
+                </span>
+              </div>
+            ) : (
             <div className="cbt-subject-range-list">
               {subjectRanges.map((range, index) => (
                 <div className="cbt-subject-range-row" key={range.id}>
@@ -3278,6 +3369,7 @@ export function CbtPractice({
                 </div>
               ))}
             </div>
+            )}
             {(subjectMapping.invalidRangeIds.length > 0 ||
               subjectMapping.unassignedNumbers.length > 0 ||
               subjectMapping.overlappingNumbers.length > 0) && (
@@ -3354,7 +3446,9 @@ export function CbtPractice({
           </label>
         </div>
 
-        {isExplicitSubjectMapping && chapterSubjects.length > 0 && (
+        {isExplicitSubjectMapping &&
+          testType !== "chapter-wise" &&
+          chapterSubjects.length > 0 && (
           <section aria-labelledby="cbt-chapter-names-title" className="cbt-chapter-inputs">
             <div>
               <h3 id="cbt-chapter-names-title">Chapters covered (optional)</h3>
@@ -3667,6 +3761,12 @@ export function CbtPractice({
         .filter(Boolean),
     }))
     .filter(({ chapters }) => chapters.length > 0);
+  if (selectedUpcomingPaper?.chapterWiseDetails) {
+    selectedUpcomingSyllabus.push({
+      subject: selectedUpcomingPaper.chapterWiseDetails.subject,
+      chapters: selectedUpcomingPaper.chapterWiseDetails.chapters,
+    });
+  }
   const selectedUpcomingWindow =
     selectedUpcomingPaper?.scheduledAttemptDate && upcomingTimerNow > 0
       ? getScheduledAttemptWindow(
@@ -3720,6 +3820,8 @@ export function CbtPractice({
               setTestType(null);
               setSubjectRanges([]);
               setChapterNamesDraft({});
+              setChapterWiseSubject("");
+              setSelectedChapterNames([]);
               setView("setup");
             }}
             type="button"
@@ -4520,8 +4622,8 @@ export function CbtPractice({
                 <p className="eyebrow">Practice test setup</p>
                 <h2 id="cbt-test-type-title">Choose your test type</h2>
                 <p>
-                  Choose the format first. You can assign question ranges to
-                  subjects for part and custom tests in the next step.
+                  Choose a format. Chapter-wise tests focus on selected chapters
+                  from one subject.
                 </p>
               </div>
               <button
@@ -4539,7 +4641,8 @@ export function CbtPractice({
                 const TypeIcon =
                   option.value === "full-syllabus"
                     ? BookOpen
-                    : option.value === "part-test"
+                    : option.value === "part-test" ||
+                        option.value === "chapter-wise"
                       ? PanelRight
                       : FileText;
                 return (
@@ -4550,7 +4653,14 @@ export function CbtPractice({
                     <input
                       checked={testType === option.value}
                       name="practice-test-type"
-                      onChange={() => setTestType(option.value)}
+                      onChange={() => {
+                        setTestType(option.value);
+                        setSubjectRanges([]);
+                        if (option.value !== "chapter-wise") {
+                          setChapterWiseSubject("");
+                          setSelectedChapterNames([]);
+                        }
+                      }}
                       type="radio"
                       value={option.value}
                     />
@@ -4611,6 +4721,102 @@ export function CbtPractice({
                 <X size={19} />
               </button>
             </header>
+
+            {testType === "chapter-wise" && (
+              <section
+                aria-label="Choose chapter-wise subject and chapters"
+                className="cbt-chapter-wise-setup"
+              >
+                <div className="cbt-chapter-wise-heading">
+                  <div>
+                    <h3>Chapter-wise test setup</h3>
+                    <p>Choose one subject and select one or more chapters.</p>
+                  </div>
+                  <span>{selectedChapterNames.length} selected</span>
+                </div>
+                <label className="field" htmlFor="chapter-wise-subject">
+                  Subject
+                  <select
+                    id="chapter-wise-subject"
+                    onChange={(event) => {
+                      const subject = chapterWiseSubjects.find(
+                        (item) => item === event.target.value,
+                      ) ?? "";
+                      setChapterWiseSubject(subject);
+                      setSelectedChapterNames([]);
+                    }}
+                    value={chapterWiseSubject}
+                  >
+                    <option value="">Choose one subject</option>
+                    {chapterWiseSubjects.map((subject) => (
+                      <option key={subject} value={subject}>
+                        {subject}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {chapterWiseSubject && (
+                  <details className="cbt-chapter-wise-dropdown">
+                    <summary>
+                      <span>
+                        Chapters <small>Select one or more</small>
+                      </span>
+                      <strong>
+                        {selectedChapterNames.length > 0
+                          ? `${selectedChapterNames.length} selected`
+                          : "Choose chapters"}
+                      </strong>
+                    </summary>
+                    <div className="cbt-chapter-wise-list">
+                      {(["Class 11", "Class 12"] as const satisfies readonly ChapterWiseClass[]).map(
+                        (schoolClass) => (
+                          <section
+                            aria-label={`${schoolClass} chapters`}
+                            className="cbt-chapter-wise-class"
+                            key={schoolClass}
+                          >
+                            <h3>{schoolClass}</h3>
+                            <div>
+                              {chapterWiseChapterList[chapterWiseSubject][schoolClass].map(
+                                (chapter) => (
+                                  <label
+                                    className="cbt-chapter-wise-option"
+                                    key={chapter}
+                                  >
+                                    <input
+                                      checked={selectedChapterNames.includes(chapter)}
+                                      onChange={(event) => {
+                                        const available = Object.values(
+                                          chapterWiseChapterList[chapterWiseSubject],
+                                        ).flat();
+                                        setSelectedChapterNames((current) => {
+                                          const next = event.target.checked
+                                            ? [...current, chapter]
+                                            : current.filter(
+                                                (selected) => selected !== chapter,
+                                              );
+                                          return next.sort(
+                                            (left, right) =>
+                                              available.indexOf(left) -
+                                              available.indexOf(right),
+                                          );
+                                        });
+                                      }}
+                                      type="checkbox"
+                                    />
+                                    <span>{chapter}</span>
+                                  </label>
+                                ),
+                              )}
+                            </div>
+                          </section>
+                        ),
+                      )}
+                    </div>
+                  </details>
+                )}
+              </section>
+            )}
 
             {error && <div className="alert" role="alert">{error}</div>}
 
@@ -4680,7 +4886,9 @@ export function CbtPractice({
                   questionUpload.loading ||
                   answerUpload.loading ||
                   !questionUpload.file ||
-                  !answerUpload.file
+                  !answerUpload.file ||
+                  (testType === "chapter-wise" &&
+                    (!chapterWiseSubject || selectedChapterNames.length === 0))
                 }
                 onClick={() => void processSelectedPages()}
                 type="button"

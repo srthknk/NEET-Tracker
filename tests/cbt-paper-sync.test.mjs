@@ -87,6 +87,27 @@ test("reads papers created before image type metadata was added", async () => {
   }
 });
 
+test("keeps chapter-wise subject and chapter selections when loading shared papers", async () => {
+  const originalFetch = globalThis.fetch;
+  const chapterPaper = {
+    ...remotePaper,
+    testType: "chapter-wise",
+    chapterWiseDetails: {
+      subject: "Physical Chemistry",
+      chapters: ["Thermodynamics", "Equilibrium"],
+    },
+    questions: [remotePaper.questions[1]],
+  };
+  globalThis.fetch = async () => Response.json([chapterPaper]);
+  try {
+    const [paper] = await listRemotePracticePapers();
+    assert.equal(paper.testType, "chapter-wise");
+    assert.deepEqual(paper.chapterWiseDetails, chapterPaper.chapterWiseDetails);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("loads a shared paper image bundle into its individual question images", async () => {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async () =>

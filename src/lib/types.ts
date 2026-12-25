@@ -1,3 +1,5 @@
+import type { ChapterWiseSubject } from "@/lib/cbt-chapters";
+
 export type Lecture = {
   number: number;
   scheduledDay: number;
@@ -65,7 +67,11 @@ export type TestRecord = {
 };
 
 export type PracticeAnswer = "A" | "B" | "C" | "D";
-export type CbtTestType = "part-test" | "custom" | "full-syllabus";
+export type CbtTestType =
+  | "part-test"
+  | "custom"
+  | "full-syllabus"
+  | "chapter-wise";
 export type PracticeSubject =
   | "Physics"
   | "Chemistry"
@@ -90,6 +96,10 @@ export type CbtAttempt = {
   paperName: string;
   testType?: CbtTestType;
   chapterNamesBySubject?: Partial<Record<PracticeSubject, string>>;
+  chapterWiseDetails?: {
+    subject: ChapterWiseSubject;
+    chapters: string[];
+  };
   attemptedOn: string;
   timeLimitSeconds: number;
   timeTakenSeconds: number;
@@ -186,6 +196,10 @@ export type TrackerAction =
       paperName: string;
       testType?: CbtTestType;
       chapterNamesBySubject?: Partial<Record<PracticeSubject, string>>;
+      chapterWiseDetails?: {
+        subject: ChapterWiseSubject;
+        chapters: string[];
+      };
       attemptedOn: string;
       timeLimitSeconds: number;
       timeTakenSeconds: number;

@@ -45,6 +45,9 @@ function serializePaper(paper: StoredPracticePaper) {
     ...(paper.chapterNamesBySubject
       ? { chapterNamesBySubject: paper.chapterNamesBySubject }
       : {}),
+    ...(paper.chapterWiseDetails
+      ? { chapterWiseDetails: paper.chapterWiseDetails }
+      : {}),
     ...(paper.answerKeyVerification
       ? { answerKeyVerification: paper.answerKeyVerification }
       : {}),
@@ -198,6 +201,9 @@ export async function POST(
       negativeMarksPerWrong: activeUpload.paper.negativeMarksPerWrong,
       ...(activeUpload.paper.chapterNamesBySubject
         ? { chapterNamesBySubject: activeUpload.paper.chapterNamesBySubject }
+        : {}),
+      ...(activeUpload.paper.chapterWiseDetails
+        ? { chapterWiseDetails: activeUpload.paper.chapterWiseDetails }
         : {}),
       ...(activeUpload.paper.answerKeyVerification
         ? { answerKeyVerification: activeUpload.paper.answerKeyVerification }

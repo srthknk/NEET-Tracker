@@ -425,6 +425,9 @@ export async function updateTracker(
             ...(action.chapterNamesBySubject
               ? { chapterNamesBySubject: action.chapterNamesBySubject }
               : {}),
+            ...(action.chapterWiseDetails
+              ? { chapterWiseDetails: action.chapterWiseDetails }
+              : {}),
             attemptedOn: action.attemptedOn,
             timeLimitSeconds: action.timeLimitSeconds,
             timeTakenSeconds: action.timeTakenSeconds,

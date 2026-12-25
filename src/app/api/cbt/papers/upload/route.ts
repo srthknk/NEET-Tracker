@@ -35,6 +35,9 @@ function serializePaper(paper: StoredPracticePaper) {
     ...(paper.chapterNamesBySubject
       ? { chapterNamesBySubject: paper.chapterNamesBySubject }
       : {}),
+    ...(paper.chapterWiseDetails
+      ? { chapterWiseDetails: paper.chapterWiseDetails }
+      : {}),
     ...(paper.answerKeyVerification
       ? { answerKeyVerification: paper.answerKeyVerification }
       : {}),

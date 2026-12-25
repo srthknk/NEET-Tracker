@@ -3,6 +3,7 @@ import type {
   PracticeAnswer,
   PracticeSubject,
 } from "@/lib/types";
+import type { ChapterWiseSubject } from "@/lib/cbt-chapters";
 
 export type PracticeQuestion = {
   id: string;
@@ -32,6 +33,10 @@ export type PracticePaper = {
   marksPerCorrect: number;
   negativeMarksPerWrong: number;
   chapterNamesBySubject?: Partial<Record<PracticeSubject, string>>;
+  chapterWiseDetails?: {
+    subject: ChapterWiseSubject;
+    chapters: string[];
+  };
   answerKeyVerification?: PracticePaperAnswerVerification;
   questions: PracticeQuestion[];
   createdAt: string;

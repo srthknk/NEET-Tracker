@@ -360,6 +360,11 @@ export async function createCbtResultPdf(data: CbtResultPdfData) {
       ? [`${subject} chapters: ${chapters.replace(/\s*\n\s*/g, ", ")}`]
       : [];
   });
+  if (attempt.chapterWiseDetails) {
+    chapterCoverage.push(
+      `${attempt.chapterWiseDetails.subject} chapters: ${attempt.chapterWiseDetails.chapters.join(", ")}`,
+    );
+  }
   const sectionTableHeight = 8 * (sections.length + 1);
   const testTypeLabel =
     data.testType === "full-syllabus"
@@ -368,7 +373,9 @@ export async function createCbtResultPdf(data: CbtResultPdfData) {
         ? "Part test"
         : data.testType === "custom"
           ? "Custom test"
-          : "Type not recorded";
+          : data.testType === "chapter-wise"
+            ? "Chapter-wise test"
+            : "Type not recorded";
 
   doc.setProperties({
     title: `${attempt.paperName} - CBT Result`,

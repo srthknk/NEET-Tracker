@@ -5,11 +5,22 @@ import type { PracticePaper } from "@/lib/cbt-storage";
 const remotePaperSchema = z.object({
   id: z.string().uuid(),
   title: z.string(),
-  testType: z.enum(["part-test", "custom", "full-syllabus"]).optional(),
+  testType: z.enum(["part-test", "custom", "full-syllabus", "chapter-wise"]).optional(),
   durationMinutes: z.number().int(),
   marksPerCorrect: z.number().int(),
   negativeMarksPerWrong: z.number().int(),
   chapterNamesBySubject: z.record(z.string(), z.string()).optional(),
+  chapterWiseDetails: z.object({
+    subject: z.enum([
+      "Physics",
+      "Physical Chemistry",
+      "Inorganic Chemistry",
+      "Organic Chemistry",
+      "Botany",
+      "Zoology",
+    ]),
+    chapters: z.array(z.string()).min(1).max(40),
+  }).optional(),
   answerKeyVerification: z.object({
     verified: z.literal(true),
     method: z.literal("system"),
@@ -38,6 +49,40 @@ const remotePaperSchema = z.object({
   scheduledAttemptDate: z.iso.date().optional(),
   attemptStartedOn: z.iso.date().optional(),
   remoteImagesAvailable: z.literal(true),
+}).superRefine((paper, context) => {
+  if (paper.testType !== "chapter-wise") {
+    if (paper.chapterWiseDetails) {
+      context.addIssue({
+        code: "custom",
+        message: "Chapter-wise details require a chapter-wise test type.",
+      });
+    }
+    return;
+  }
+  if (!paper.chapterWiseDetails) {
+    context.addIssue({
+      code: "custom",
+      message: "Chapter-wise paper data must include selected chapters.",
+    });
+    return;
+  }
+
+  const { subject, chapters } = paper.chapterWiseDetails;
+  if (chapters.length === 0 || new Set(chapters).size !== chapters.length) {
+    context.addIssue({
+      code: "custom",
+      message: "Chapter-wise paper data contains invalid chapter selections.",
+    });
+  }
+  const requiredSubject = subject.includes("Chemistry")
+    ? "Chemistry"
+    : subject;
+  if (paper.questions.some((question) => question.subject !== requiredSubject)) {
+    context.addIssue({
+      code: "custom",
+      message: "Chapter-wise paper questions must use the selected subject.",
+    });
+  }
 });
 
 export type RemotePracticePaper = Omit<PracticePaper, "questions"> & {
@@ -199,6 +244,9 @@ export async function syncPracticePaper(
     negativeMarksPerWrong: paper.negativeMarksPerWrong,
     ...(paper.chapterNamesBySubject
       ? { chapterNamesBySubject: paper.chapterNamesBySubject }
+      : {}),
+    ...(paper.chapterWiseDetails
+      ? { chapterWiseDetails: paper.chapterWiseDetails }
       : {}),
     ...(paper.answerKeyVerification
       ? { answerKeyVerification: paper.answerKeyVerification }
