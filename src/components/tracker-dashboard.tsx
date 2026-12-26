@@ -56,6 +56,7 @@ import {
   downloadCbtPdfFormatSample,
   type CbtPdfSampleKind,
 } from "@/lib/cbt-pdf-format";
+import { APP_VERSION } from "@/lib/app-version";
 
 const completionColors = ["#c99a3b", "#e8ebf0"];
 
@@ -455,7 +456,7 @@ export function TrackerDashboard({ displayName }: { displayName: string }) {
           </div>
           <div>
             <p className="brand-name">NEET Tracker {greetingName}</p>
-            <p className="brand-caption">Class 12 Physics · NEET 2027</p>
+            <p className="brand-caption">NEET 2027 · Study Tracker</p>
           </div>
         </div>
         <div className="profile-area">
@@ -513,6 +514,13 @@ export function TrackerDashboard({ displayName }: { displayName: string }) {
               </button>
             </div>
           </details>
+          <Link
+            aria-label={`Version ${APP_VERSION}. View version history`}
+            className="app-version"
+            href="/versions"
+          >
+            v{APP_VERSION}
+          </Link>
         </div>
       </header>
 
@@ -1318,7 +1326,7 @@ Q4. D`}</pre>
         </section>
 
         <footer className="page-footer">
-          NEET Tracker · Class 12 Physics · Version 2.3  {isSaving ? "Saving…" : "All changes saved"}
+          NEET Tracker · Version {APP_VERSION}  {isSaving ? "Saving…" : "All changes saved"}
         </footer>
         </div>
 

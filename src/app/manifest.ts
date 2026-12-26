@@ -4,7 +4,7 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "NEET Tracker Sarthak",
     short_name: "NEET Tracker",
-    description: "Track Class 12 Physics lectures for NEET 2027.",
+    description: "Track your NEET 2027 study progress.",
     start_url: "/",
     display: "standalone",
     background_color: "#f4f6f9",

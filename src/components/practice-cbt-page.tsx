@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { ArrowLeft } from "lucide-react";
 import { CbtPractice } from "@/components/cbt-practice";
+import { APP_VERSION } from "@/lib/app-version";
 import { getDateKey } from "@/lib/discipline";
 import type { CbtAttempt, TrackerAction, TrackerState } from "@/lib/types";
 
@@ -112,7 +113,7 @@ export function PracticeCbtPage({
           </div>
           <div>
             <p className="brand-name">NEET Tracker {greetingName}</p>
-            <p className="brand-caption">Class 12 Physics · NEET 2027</p>
+            <p className="brand-caption">NEET 2027 · Study Tracker</p>
           </div>
         </div>
       </header>
@@ -123,23 +124,43 @@ export function PracticeCbtPage({
           Back to tracker
         </Link>
 
-        {error && <div className="alert" role="alert">{error}</div>}
+        {error && attempts !== null && (
+          <div className="alert" role="alert">{error}</div>
+        )}
 
         {attempts === null ? (
-          <div aria-busy="true" className="practice-cbt-loading" role="status">
+          <div className="practice-cbt-loading">
             {error ? (
-              <button
-                className="primary-button"
-                onClick={() => void loadTracker()}
-                type="button"
-              >
-                Retry loading practice tests
-              </button>
+              <section className="practice-cbt-loading-card" role="alert">
+                <span aria-hidden="true" className="practice-cbt-loading-error-mark">!</span>
+                <p className="eyebrow">Practice CBT</p>
+                <h1>Couldn’t load your tests</h1>
+                <p className="practice-cbt-loading-copy">{error}</p>
+                <button
+                  className="primary-button"
+                  onClick={() => void loadTracker()}
+                  type="button"
+                >
+                  Try again
+                </button>
+              </section>
             ) : (
-              <>
-                <span>Loading your practice tests…</span>
-                <div aria-hidden="true" className="loading-progress"><span /></div>
-              </>
+              <section
+                aria-busy="true"
+                aria-label="Loading practice tests"
+                className="practice-cbt-loading-card"
+                role="status"
+              >
+                <span aria-hidden="true" className="practice-cbt-loading-spinner" />
+                <p className="eyebrow">Practice CBT</p>
+                <h1>Getting your tests ready</h1>
+                <p className="practice-cbt-loading-copy">
+                  Loading your papers, schedules, and results…
+                </p>
+                <div aria-hidden="true" className="practice-cbt-loading-track">
+                  <span />
+                </div>
+              </section>
             )}
           </div>
         ) : (
@@ -153,7 +174,7 @@ export function PracticeCbtPage({
         )}
 
         <footer className="page-footer">
-          NEET Tracker · Class 12 Physics · Version 2.3 {isSaving ? "Saving…" : "All changes saved"}
+          NEET Tracker · Version {APP_VERSION} {isSaving ? "Saving…" : "All changes saved"}
         </footer>
       </main>
     </div>

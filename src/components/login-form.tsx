@@ -54,7 +54,7 @@ export function LoginForm({ displayName }: { displayName: string }) {
           </div>
           <div>
             <p className="brand-name">NEET Tracker {personalName}</p>
-            <p className="brand-caption">Class 12 Physics · NEET 2027</p>
+            <p className="brand-caption">NEET 2027 · Study Tracker</p>
           </div>
         </div>
         <h1 className="login-heading">Welcome, {personalName}</h1>

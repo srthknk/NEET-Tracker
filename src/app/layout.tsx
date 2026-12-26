@@ -12,7 +12,7 @@ const poppins = Poppins({
 
 export const metadata: Metadata = {
   title: "NEET Tracker Sarthak",
-  description: "A focused Class 12 Physics lecture tracker for NEET 2027.",
+  description: "A focused study tracker for NEET 2027.",
   applicationName: "NEET Tracker",
   robots: {
     index: false,

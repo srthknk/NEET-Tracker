@@ -1,7 +1,7 @@
 # NEET Tracker
 
-A private, single-user Class 12 Physics lecture tracker based on the 2027
-schedule in the supplied PDF. It includes chapter and lecture progress,
+A private, single-user NEET study tracker based on the 2027 schedule in the
+supplied PDF. It includes chapter and lecture progress,
 chapter wrap-up tasks, seven buffer days, a progress dashboard, and an
 installable responsive PWA.
 
